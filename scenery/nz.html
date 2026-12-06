@@ -269,7 +269,7 @@
     // 数据源已从静态文件 done.json 换成 D1（Cloudflare Worker + D1 scenery 表）。
     // 接口返回 { ok: true, count, data: [{ rawProvince, author, freeLink, freeLevel, paidLink, paidLevel, remark }] }
     // 出错时自动回落到站点根目录的 done.json，保证页面不会白板。
-    const LANDSCAPES_API = 'https://horizonsimlabs-api.seeout360.workers.dev/api/landscapes';
+    const LANDSCAPES_API = 'https://scenery.horizonsimlabs.dpdns.org/api/landscapes';
 
     // 接口成功 → 返回对象；回落 done.json → 返回原始文本（parseDoneJson 两种都认）
     async function landscapeSource(res) {

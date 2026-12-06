@@ -2,9 +2,9 @@
 
 本站地景数据存在 Cloudflare D1 里，前端通过一个独立 Worker 读取和提交：
 
-- 读取：`GET https://horizonsimlabs-api.seeout360.workers.dev/api/landscapes`
-- 提交：`POST https://horizonsimlabs-api.seeout360.workers.dev/api/submissions`
-- 审核：`https://horizonsimlabs-api.seeout360.workers.dev/admin`（需要口令）
+- 读取：`GET https://scenery.horizonsimlabs.dpdns.org/api/landscapes`
+- 提交：`POST https://scenery.horizonsimlabs.dpdns.org/api/submissions`
+- 审核：`https://scenery.horizonsimlabs.dpdns.org/admin`（需要口令）
 
 本目录的文件：
 
@@ -52,7 +52,7 @@ npx wrangler secret put ADMIN_TOKEN
 npx wrangler deploy
 ```
 
-部署完打开 `https://horizonsimlabs-api.seeout360.workers.dev/`，应看到：
+部署完打开 `https://scenery.horizonsimlabs.dpdns.org/`，应看到：
 
 ```json
 { "ok": true, "service": "horizonsimlabs-api", "routes": [ ...7 条... ], "tables": ["scenery", ...] }
@@ -74,7 +74,7 @@ npx wrangler d1 execute twikoo --remote --file=./worker/seed.sql
 
 ## 日常审核流程
 
-1. 打开 `https://horizonsimlabs-api.seeout360.workers.dev/admin`
+1. 打开 `https://scenery.horizonsimlabs.dpdns.org/admin`
 2. 输入 `ADMIN_TOKEN`，进入后默认显示「待审核」
 3. 每条记录都能看到链接和备注，点 **通过** 会写进 `scenery` 表，地图立刻点亮；点 **拒绝** 只是标记状态
 4. 顶部「待审核 / 已通过 / 已拒绝」可切换，右上角「备份 scenery」可随时导出一份 SQL 存底
@@ -123,7 +123,7 @@ npx wrangler d1 execute twikoo --remote --file=./worker/seed.sql
 
 12 个国家页（`scenery/{au,bt,cn,is,dk,kp,my,sg,jp,tr,kr,nz}.html`）都做了同样的三处改动：
 
-1. 新增 `const LANDSCAPES_API = 'https://horizonsimlabs-api.seeout360.workers.dev/api/landscapes';` 和 `fetchLandscapes()`
+1. 新增 `const LANDSCAPES_API = 'https://scenery.horizonsimlabs.dpdns.org/api/landscapes';` 和 `fetchLandscapes()`
 2. 原来的 `fetch('../done.json?t=' + Date.now())` 改成 `fetchLandscapes()`
 3. `parseDoneJson()` 现在既能解析接口返回的 `{ ok, count, data[] }` 对象，也能解析 done.json 原始文本
 

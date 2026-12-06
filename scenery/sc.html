@@ -1,0 +1,729 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="referrer" content="no-referrer" />
+  <title>塞舌尔地景 - HorizonSimLabs</title>
+  <link rel="icon" href="../HorizonSimLabs.png" type="image/png">
+  <script src="../assets/echarts.min.js"></script>
+  <script>
+    // 站内 echarts 加载失败（文件缺失/被拦截）时再退回公共 CDN
+    if (typeof echarts === 'undefined') {
+      document.write('<script src="https://unpkg.com/echarts@5.5.0/dist/echarts.min.js"><\/script>');
+      document.write('<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"><\/script>');
+    }
+  </script>
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #f5f7fa; overflow: hidden; font-family: system-ui, sans-serif; }
+    #map { width: 100%; height: 100%; }
+    #my-tooltip { white-space: nowrap; }
+    #my-tooltip .my-link { text-decoration: none; }
+    #my-tooltip .my-link:hover { text-decoration: underline; }
+    .ui-btn {
+      position: fixed; top: 15px; padding: 8px 16px; background: rgba(15, 23, 42, 0.8); color: white;
+      border: 1px solid rgba(255,255,255,0.2); border-radius: 6px; cursor: pointer; font-size: 14px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.2); z-index: 9999; text-decoration: none;
+      backdrop-filter: blur(10px); transition: 0.3s;
+    }
+    .ui-btn:hover { background: #3b82f6; border-color: #3b82f6; }
+    #back-btn { left: 15px; }
+    #lang-btn { right: 15px; background: #10b981; border-color: #10b981; }
+    #lang-btn:hover { background: #059669; }
+    #loading-tip { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); color: #64748b; font-size: 16px; z-index: 1; }
+    @media (max-width: 768px) { #my-tooltip { font-size: 13px; padding: 10px 14px; } }
+
+    /* ===== 悬停信息卡片（自带样式，不依赖 assets/scenery.css） ===== */
+    #my-tooltip {
+      position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 99999; display: none;
+      width: min(360px, calc(100vw - 32px)); max-height: min(72vh, 560px);
+      overflow-y: auto; overscroll-behavior: contain;
+      padding: 14px 16px; box-sizing: border-box;
+      background: #ffffff; color: #1b2436;
+      border: 1px solid #cfd8e6; border-radius: 14px;
+      box-shadow: 0 12px 32px rgba(15, 23, 42, .18);
+      font-size: 14px; line-height: 1.7; white-space: normal; text-align: left;
+    }
+    #my-tooltip .tip-title { font-weight: 700; font-size: 15px; color: #101a2c; margin-bottom: 6px; }
+    #my-tooltip .tip-sub { font-size: 12px; color: #7a8699; margin-bottom: 6px; }
+    #my-tooltip .tip-plain { color: #101a2c; }
+    #my-tooltip .tip-row { color: #3d4a60; }
+    #my-tooltip .tip-row .lv { color: #7a8699; }
+    #my-tooltip .tip-row--indent { padding-left: 10px; }
+    #my-tooltip .tip-none { color: #7a8699; }
+    #my-tooltip .tip-remark { color: #3d4a60; margin-top: 6px; }
+    #my-tooltip .tip-hr,
+    #my-tooltip hr { border: none; border-top: 1px dashed #dbe3ee; margin: 10px 0; }
+    #my-tooltip .tip-index {
+      display: inline-block; margin-bottom: 4px; padding: 1px 7px; border-radius: 999px;
+      background: #eaf1ff; color: #2f6bd8; font-size: 12px;
+    }
+    #my-tooltip .tip-item--sep { margin-top: 10px; padding-top: 10px; border-top: 1px dashed #dbe3ee; }
+    #my-tooltip .my-link {
+      display: inline-block; margin-left: 6px; padding: 1px 9px; border-radius: 999px;
+      background: #2f6bd8; color: #ffffff; font-size: 13px; text-decoration: none;
+    }
+    #my-tooltip .my-link:hover { background: #2458b8; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div id="loading-tip">正在加载塞舌尔地图...</div>
+  <a href="../scenery.html" id="back-btn" class="ui-btn">← 返回全球</a>
+  <button id="lang-btn" class="ui-btn">Switch to English</button>
+  <div id="map"></div>
+  <div id="my-tooltip"></div>
+
+  <script>
+    const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+    const lastPointer = { x: 200, y: 200 };
+    window.addEventListener('mousemove', function (e) { lastPointer.x = e.clientX; lastPointer.y = e.clientY; }, { passive: true });
+    let currentLang = 'zh';
+
+    const i18n = {
+      zh: { back: "← 返回全球", author: "作者：", download: "下载方式：", free: "免费版", paid: "付费版", remark: "备注：", noLink: "无", clickDownload: "点击下载", unknown: "未知", langBtn: "Switch to English" },
+      en: { back: "← Back to World", author: "Author: ", download: "Download: ", free: "Free Version", paid: "Paid Version", remark: "Remark: ", noLink: "None", clickDownload: "Download", unknown: "Unknown", langBtn: "切换到中文" }
+    };
+
+    // ★ GeoJSON/Seychelles.json 只有 1 个要素：Mahé（马埃岛，首都维多利亚所在地）。
+    //   塞舌尔其余岛屿（普拉兰、拉迪格等）不在数据里，所以整国按「一块」处理。
+    const scMapDict = {
+      'Mahé': { zh: '马埃岛', en: 'Mahé' }
+    };
+
+    // 「整个塞舌尔」= done.json 里写 塞舌尔/Seychelles 这种国家级名字
+    // ★ 创作者实际交上来的是「塞舌尔群岛高清地景、地形」这种整国标题，
+    //   所以国家级判定改为「包含 塞舌尔 / seychelles」的子串匹配，见 isCountryLevel()。
+    const COUNTRY_LEVEL = ['塞舌尔', 'Seychelles', 'Republic of Seychelles'];
+
+    // 整国标题里常见的附加词：生成展示名时要去掉
+    // ★ 必须按长度从长到短排列（「高清版」要在「版」之前、「地景包」要在「地景」之前），
+    //   且结尾不能留空分支，否则会匹配到每个字符之间的空位、把整串打散成空格。
+    const COUNTRY_NOISE = /(高清版|完整版|地景包|群岛|岛群|高清|地形|卫星|影像|地景|插件|合集|全套|landscape|scenery|terrain|pack|uhd|hd|包|版|\bv\d+(\.\d+)*)/gi;
+
+    function isCountryLevel(name) {
+      const raw = String(name || '').trim();
+      if (!raw) return false;
+      if (COUNTRY_LEVEL.indexOf(raw) >= 0) return true;
+      return /塞舌尔|塞席尔|seychelles/i.test(raw);
+    }
+
+    // 把「塞舌尔群岛高清地景、地形」这类标题整理成干净的国家名
+    function countryDisplayName(raw) {
+      let s = String(raw || '').trim();
+      s = s.replace(/[（(]\s*[^）)]*\s*[）)]/g, ' ');   // 去掉括号补充说明
+      s = s.replace(/[、，,／\/|;；+＋·]/g, ' ');        // 分隔符统一成空格
+      for (let i = 0; i < 3; i++) s = s.replace(COUNTRY_NOISE, ' ');
+      s = s.replace(/\s+/g, ' ').trim();
+      const m = s.match(/塞舌尔|塞席尔|seychelles/i);
+      if (m) return currentLang === 'zh' ? '塞舌尔' : 'Seychelles';
+      return s || String(raw || '').trim();
+    }
+
+    // 写具体地点时的别名（都落到马埃岛）
+    const scAlias = {
+      '维多利亚': 'Mahé', 'Victoria': 'Mahé',
+      '马埃岛': 'Mahé', '马埃': 'Mahé', 'Mahe': 'Mahé',
+      '普拉兰': 'Mahé', 'Praslin': 'Mahé',
+      '拉迪格': 'Mahé', 'La Digue': 'Mahé',
+      // 「塞舌尔群岛…」里的具体岛名也一并收下
+      '塞舌尔群岛': 'Mahé', '塞舌尔岛': 'Mahé',
+      '圣安妮岛': 'Mahé', 'Sainte Anne': 'Mahé'
+    };
+
+    function getTranslatedName(rawName) {
+      const key = findDictKey(rawName);
+      if (key && scMapDict[key] && currentLang === 'zh') return scMapDict[key].zh;
+      return String(rawName || '').trim();
+    }
+
+    function findDictKey(name) {
+      const raw = String(name || '').trim();
+      if (scMapDict[raw]) return raw;
+      for (let k in scMapDict) {
+        if (scMapDict[k].zh === raw || scMapDict[k].en === raw) return k;
+      }
+      return null;
+    }
+
+    function parseBilingual(text) {
+      if (!text) return '';
+      const parts = text.split('|');
+      if (currentLang === 'zh') return parts[0].trim();
+      return (parts[1] || parts[0]).trim();
+    }
+
+    // ==================== 卡片渲染 ====================
+    function formatCardLink(link, t) {
+      if (!link || link === '无' || link === 'None' || link === 'null') return t.noLink;
+      const lower = String(link).toLowerCase();
+      if (lower.startsWith('http://') || lower.startsWith('https://')) {
+        return '<a class="my-link" href="' + link + '" target="_blank" rel="noopener">' + t.clickDownload + '</a>';
+      }
+      return '<span class="tip-plain">' + link + '</span>';
+    }
+
+    function buildHtml(rawProvince, author, freeLink, freeLevel, paidLink, paidLevel, remark) {
+      const t = i18n[currentLang];
+      const displayAuthor = parseBilingual(author);
+      const displayFreeLevel = parseBilingual(freeLevel);
+      const displayPaidLevel = parseBilingual(paidLevel);
+      const displayRemark = parseBilingual(remark);
+      const parsedFreeLink = parseBilingual(freeLink);
+      const parsedPaidLink = parseBilingual(paidLink);
+
+      // 标题：整国条目（如「塞舌尔群岛高清地景、地形」）显示成干净的国名，
+      //       原始标题作为副标题保留，方便对照创作者填的内容。
+      let titleName, subtitleRaw = '';
+      if (isCountryLevel(rawProvince)) {
+        const nm = countryDisplayName(rawProvince);
+        titleName = nm;
+        if (nm !== String(rawProvince).trim()) subtitleRaw = rawProvince;
+      } else {
+        titleName = findDictKey(rawProvince) ? getTranslatedName(rawProvince) : rawProvince;
+      }
+      let html = '<div class="tip-title">' + titleName + '</div>';
+      if (subtitleRaw) html += '<div class="tip-sub">' + parseBilingual(subtitleRaw) + '</div>';
+
+      html += '<div class="tip-row">' + t.author + '<b>' + (displayAuthor || t.unknown) + '</b></div>';
+      html += '<div class="tip-row">' + t.download + '</div>';
+
+      if (parsedFreeLink || displayFreeLevel) {
+        html += '<div class="tip-row tip-row--indent"><span class="lv">' + t.free + (displayFreeLevel ? ' (' + displayFreeLevel + ')' : '') + '</span>' + formatCardLink(parsedFreeLink, t) + '</div>';
+      }
+      if (parsedPaidLink || displayPaidLevel) {
+        html += '<div class="tip-row tip-row--indent"><span class="lv">' + t.paid + (displayPaidLevel ? ' (' + displayPaidLevel + ')' : '') + '</span>' + formatCardLink(parsedPaidLink, t) + '</div>';
+      }
+      if (displayRemark) html += '<div class="tip-remark">' + t.remark + displayRemark + '</div>';
+
+      return html;
+    }
+
+    // 同一地点多个插件全部显示
+    function renderNodeHtml(items) {
+      if (!items || !items.length) return '';
+      if (items.length === 1) {
+        const it = items[0];
+        return buildHtml(it.rawProvince, it.author, it.freeLink, it.freeLevel, it.paidLink, it.paidLevel, it.remark);
+      }
+      const total = items.length;
+      let out = '';
+      items.forEach(function (it, idx) {
+        const card = buildHtml(it.rawProvince, it.author, it.freeLink, it.freeLevel, it.paidLink, it.paidLevel, it.remark);
+        const cls = idx === 0 ? 'tip-item' : 'tip-item tip-item--sep';
+        out += '<div class="' + cls + '"><span class="tip-index">' + (idx + 1) + '/' + total + '</span>' + card + '</div>';
+      });
+      return out;
+    }
+
+    const myChart = echarts.init(document.getElementById('map'));
+    const tooltipEl = document.getElementById('my-tooltip');
+    let allParsedData = [];
+    const provinceDataMap = {};
+
+    // ==================== 地景数据：Cloudflare D1 接口 ====================
+    const LANDSCAPES_API = 'https://scenery.horizonsimlabs.dpdns.org/api/landscapes';
+
+    async function landscapeSource(res) {
+      if (res && res.data && Array.isArray(res.data)) return res;
+      if (res && typeof res.raw === 'string') return res.raw;
+      if (res && typeof res.text === 'function') return await res.text();
+      return res;
+    }
+
+    async function fetchLandscapes() {
+      try {
+        const res = await fetch(LANDSCAPES_API + (LANDSCAPES_API.indexOf('?') < 0 ? '?t=' : '&t=') + Date.now());
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        if (!data || data.ok === false || !Array.isArray(data.data)) throw new Error('接口返回格式不正确');
+        console.info('[地景数据] 来自 D1 接口：' + data.data.length + ' 条');
+        return data;
+      } catch (e) {
+        console.warn('D1 接口不可用，回落到 ../done.json', e);
+        const res = await fetch('../done.json?t=' + Date.now());
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return { ok: true, count: -1, data: null, raw: await res.text() };
+      }
+    }
+
+    // ==================== done.json 解析（按行，注音备注里含英文逗号也不会被切坏） ====================
+    function parseDoneJson(rawText) {
+      const result = [];
+      if (!rawText) return result;
+
+      if (typeof rawText === 'object') {
+        const list = Array.isArray(rawText) ? rawText : (Array.isArray(rawText.data) ? rawText.data : []);
+        list.forEach(item => {
+          const rawProvince = String(item.rawProvince || '').trim();
+          if (!rawProvince) return;
+          result.push({
+            rawProvince: rawProvince,
+            author: item.author || i18n[currentLang].unknown,
+            freeLink: item.freeLink || '', freeLevel: item.freeLevel || '',
+            paidLink: item.paidLink || '', paidLevel: item.paidLevel || '',
+            remark: item.remark || ''
+          });
+        });
+        return result;
+      }
+
+      let body = rawText.replace(/^\s*\[/, '').replace(/\]\s*$/, '');
+      const lines = body.split(/\r?\n/);
+      lines.forEach(line => {
+        let l = line.trim();
+        if (!l) return;
+        l = l.replace(/,\s*$/, '').trim();
+        l = l.replace(/^"/, '').replace(/"$/, '').trim();
+        if (!l) return;
+        l = l.replace(/；/g, ';');
+
+        const parts = l.split(';');
+        const rawProvince = (parts[0] || '').trim();
+        if (!rawProvince) return;
+
+        const remark = parts.length > 6 ? parts.slice(6).join(';') : (parts[6] || '');
+
+        result.push({
+          rawProvince: rawProvince,
+          author: parts[1] || i18n[currentLang].unknown,
+          freeLink: parts[2] || '', freeLevel: parts[3] || '',
+          paidLink: parts[4] || '', paidLevel: parts[5] || '',
+          remark: remark
+        });
+      });
+
+      return result;
+    }
+
+    async function fetchData() {
+      allParsedData = [];
+      try {
+        const doneRes = await fetchLandscapes();
+        if (doneRes.ok) {
+          allParsedData = parseDoneJson(await landscapeSource(doneRes));
+        }
+      } catch (e) { console.error("读取 done.json 失败", e); }
+    }
+
+    const SEYCHELLES_GEOJSON_URLS = [
+      '../GeoJSON/Seychelles.json'
+    ];
+
+    async function loadSeychellesGeoJson() {
+      for (const url of SEYCHELLES_GEOJSON_URLS) {
+        try {
+          const res = await fetch(url);
+          if (res.ok) return await res.json();
+        } catch (e) { console.warn('塞舌尔地图数据读取失败：', url); }
+      }
+      throw new Error('塞舌尔地图数据加载失败，请检查 GeoJSON/Seychelles.json。');
+    }
+
+    // 解码一个 ECharts 压缩环（UTF8Encoding）成点数组
+    function decodeRingStr(s, off) {
+      if (Array.isArray(s)) return s;
+      if (typeof s !== 'string') return [];
+      let x = 0, y = 0, i = 0;
+      if (s.charCodeAt(0) === 64 && s.length > 2) {
+        x = s.charCodeAt(1) - 64;
+        y = s.charCodeAt(2) - 64;
+        i = 3;
+      }
+      if (Array.isArray(off) && off.length === 2) { x = off[0]; y = off[1]; }
+      const out = [];
+      for (; i + 1 < s.length; i += 2) {
+        const nx = s.charCodeAt(i) - 64, ny = s.charCodeAt(i + 1) - 64;
+        x += (nx >> 1) ^ (-(nx & 1));
+        y += (ny >> 1) ^ (-(ny & 1));
+        if (x === 0 && y === 0) break;
+        out.push([x / 1024, y / 1024]);
+      }
+      return out;
+    }
+
+    // 把 geometry.coordinates（可能含压缩字符串）递归摊平成点数组
+    function collectPoints(node, off, acc) {
+      if (typeof node === 'string') {
+        decodeRingStr(node, off).forEach(function (p) { acc.push(p); });
+        return;
+      }
+      if (!Array.isArray(node)) return;
+      if (node.length >= 2 && typeof node[0] === 'number' && typeof node[1] === 'number') { acc.push(node); return; }
+      node.forEach(function (child, i) {
+        collectPoints(child, Array.isArray(off) ? off[i] : null, acc);
+      });
+    }
+
+    // 底图所有要素的包围盒中心（给极小的国家做视图居中兜底用）
+    function mapCenterOf(geoJson) {
+      const pts = [];
+      ((geoJson && geoJson.features) || []).forEach(function (f) {
+        const g = f && f.geometry;
+        if (g) collectPoints(g.coordinates, g.encodeOffsets || null, pts);
+      });
+      if (!pts.length) return null;
+      let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+      pts.forEach(function (p) {
+        if (p[0] < x0) x0 = p[0];
+        if (p[1] < y0) y0 = p[1];
+        if (p[0] > x1) x1 = p[0];
+        if (p[1] > y1) y1 = p[1];
+      });
+      return [(x0 + x1) / 2, (y0 + y1) / 2];
+    }
+
+    // 名字是否属于塞舌尔（国家级 / 命中 Mahé / 别名）
+    function isKnownArea(name) {
+      if (!name) return null;
+      const raw = String(name).trim();
+      if (scMapDict[raw]) return raw;
+      const k = findDictKey(raw);
+      if (k) return k;
+      if (scAlias[raw]) return scAlias[raw];
+      return null;
+    }
+
+    async function renderMap() {
+      myChart.showLoading();
+      try {
+        const realGeoJson = await loadSeychellesGeoJson();
+        echarts.registerMap('seychelles', realGeoJson);
+
+        const features = realGeoJson.features.map(f => f.properties.name);
+        const mapData = [];
+
+        for (let key in provinceDataMap) { delete provinceDataMap[key]; }
+
+        // 严格过滤：只收与塞舌尔相关的条目，其他国家的地景全部丢掉
+        const countryLevelItems = allParsedData.filter(item => {
+          const raw = String(item.rawProvince || '').trim();
+          return isCountryLevel(raw);
+        });
+
+        const itemTarget = {};
+        allParsedData.forEach(item => {
+          const raw = String(item.rawProvince || '').trim();
+          if (isCountryLevel(raw)) return;                // 整国条目单独处理
+          const target = isKnownArea(raw);
+          if (!target) return;                            // 不属于塞舌尔的地点直接跳过
+          if (features.indexOf(target) < 0) return;       // 底图里没有这个要素
+          (itemTarget[target] = itemTarget[target] || []).push(item);
+        });
+
+        const countryHtml = renderNodeHtml(countryLevelItems);
+
+        features.forEach(featureName => {
+          const localItems = itemTarget[featureName];
+          if (!localItems || !localItems.length) return;
+          mapData.push({ name: featureName, itemStyle: { areaColor: 'rgba(0, 180, 100, 0.6)' } });
+          provinceDataMap[featureName] = renderNodeHtml(localItems);
+        });
+
+        // 整国条目：没有具体地点时整块点亮；有具体地点时附加到已有的卡片后面
+        const hasLocal = features.some(f => itemTarget[f] && itemTarget[f].length);
+        if (countryHtml) {
+          if (hasLocal) {
+            features.forEach(featureName => {
+              if (provinceDataMap[featureName]) {
+                provinceDataMap[featureName] += '<div class="tip-item tip-item--sep">' + countryHtml + '</div>';
+              }
+            });
+          } else {
+            features.forEach(featureName => {
+              mapData.push({ name: featureName, itemStyle: { areaColor: 'rgba(0, 180, 100, 0.6)' } });
+              provinceDataMap[featureName] = countryHtml;
+            });
+          }
+        }
+
+        myChart.hideLoading();
+        document.getElementById('loading-tip').style.display = 'none';
+
+        hideTooltip();
+
+        // ★ 塞舌尔国土极小（马埃岛包围盒只有 0.24°×0.17°），直接给 center + zoom 把它铺满画布。
+        //   注意：不要再叠加 layoutCenter/layoutSize，二者与 center/zoom 同时存在会把要素推出可视区。
+        const center = mapCenterOf(realGeoJson) || [55.324, -4.565];
+
+        myChart.setOption({
+          tooltip: { show: false },
+          series: [{
+            type: 'map',
+            map: 'seychelles',
+            roam: true,
+            center: [center[0], center[1]],
+            zoom: isMobile ? 1.6 : 2.0,
+            label: {
+              show: true,
+              fontSize: isMobile ? 12 : 14,
+              color: '#333',
+              formatter: function (params) { return getTranslatedName(params.name); }
+            },
+            itemStyle: { areaColor: '#e8ecf1', borderColor: '#ffffff', borderWidth: 1 },
+            selectedMode: false,
+            emphasis: { itemStyle: { areaColor: 'inherit' } },
+            data: mapData
+          }]
+        }, true);
+
+      } catch (e) {
+        console.error("地图加载失败", e);
+        myChart.hideLoading();
+        const tipEl = document.getElementById('loading-tip');
+        tipEl.style.display = 'block';
+        tipEl.style.color = '#ef4444';
+        tipEl.innerHTML = '地图数据加载失败，请检查 GeoJSON/Seychelles.json 是否存在。';
+      }
+    }
+
+    function updateUI() {
+      document.getElementById('lang-btn').innerText = i18n[currentLang].langBtn;
+      document.getElementById('back-btn').innerText = i18n[currentLang].back;
+    }
+
+    async function initApp() { updateUI(); await fetchData(); renderMap(); }
+    initApp();
+
+    document.getElementById('lang-btn').addEventListener('click', async () => {
+      currentLang = currentLang === 'zh' ? 'en' : 'zh';
+      updateUI(); await fetchData(); renderMap();
+    });
+
+    // ==================== 悬浮提示 ====================
+    let isOverBox = false;
+    let hideTimer = null;
+    let currentHoverName = null;
+
+    // 兜底：ECharts 没发 mouseover 时，用坐标 → 经纬度 → 点在多边形内 查卡片
+    (function () {
+      let raf = 0;
+      let cachedGeo = null;
+
+      function ringPoints(s, off) {
+        if (Array.isArray(s)) return s;
+        let x = 0, y = 0, i = 0;
+        if (typeof s !== 'string') return [];
+        if (s.charCodeAt(0) === 64 && s.length > 2) {
+          x = s.charCodeAt(1) - 64;
+          y = s.charCodeAt(2) - 64;
+          i = 3;
+        }
+        if (Array.isArray(off) && off.length === 2) { x = off[0]; y = off[1]; }
+        const out = [];
+        for (; i + 1 < s.length; i += 2) {
+          const nx = s.charCodeAt(i) - 64, ny = s.charCodeAt(i + 1) - 64;
+          x += (nx >> 1) ^ (-(nx & 1));
+          y += (ny >> 1) ^ (-(ny & 1));
+          if (x === 0 && y === 0) break;
+          out.push([x / 1024, y / 1024]);
+        }
+        return out;
+      }
+
+      function decodePolys(g) {
+        const offs = g.encodeOffsets || null;
+        const isStr = v => typeof v === 'string';
+        function walk(node, off, acc) {
+          if (isStr(node)) { acc.push(ringPoints(node, off)); return; }
+          if (!Array.isArray(node)) return;
+          if (node.length && node.every(p => Array.isArray(p) && typeof p[0] === 'number' && typeof p[1] === 'number')) { acc.push(node); return; }
+          const flatStr = node.every(x => isStr(x));
+          if (flatStr) {
+            node.forEach((s, i) => acc.push(ringPoints(s, Array.isArray(off) && Array.isArray(off[i]) ? off[i] : null)));
+            return;
+          }
+          node.forEach((child, i) => walk(child, Array.isArray(off) ? off[i] : null, acc));
+        }
+        const rings = [];
+        walk(g.coordinates, offs, rings);
+        return rings.filter(r => r && r.length > 2);
+      }
+
+      function getDecodedGeo() {
+        if (cachedGeo) return cachedGeo;
+        const opt = myChart.getOption && myChart.getOption();
+        const mapName = opt && opt.series && opt.series[0] && opt.series[0].map;
+        if (!mapName || !echarts.getMap) return null;
+        const mapObj = echarts.getMap(mapName);
+        const raw = mapObj && (mapObj.geoJSON || mapObj.geoJson);
+        if (!raw || !raw.features) return null;
+        cachedGeo = {
+          type: 'FeatureCollection',
+          features: raw.features.map(function (f) {
+            return { type: 'Feature', properties: f.properties || {}, geometry: { type: f.geometry.type, coordinates: decodePolys(f.geometry) } };
+          })
+        };
+        return cachedGeo;
+      }
+
+      function pickByPoint(px, py) {
+        const geo = getDecodedGeo();
+        if (!geo) return null;
+        const pt = myChart.convertFromPixel({ seriesIndex: 0 }, [px, py]);
+        if (!pt || !isFinite(pt[0]) || !isFinite(pt[1])) return null;
+        const lng = pt[0], lat = pt[1];
+        let bestName = null, bestRatio = -1;
+        for (let i = 0; i < geo.features.length; i++) {
+          const f2 = geo.features[i];
+          const g2 = f2 && f2.geometry;
+          const nm2 = f2 && f2.properties && f2.properties.name;
+          if (!g2 || !nm2 || !Array.isArray(g2.coordinates)) continue;
+          let hit = false;
+          for (let ri = 0; ri < g2.coordinates.length; ri++) {
+            const ring = g2.coordinates[ri];
+            if (!ring || ring.length < 3) continue;
+            let inside2 = false;
+            for (let ci = 0, cj = ring.length - 1; ci < ring.length; cj = ci++) {
+              const xi = ring[ci][0], yi = ring[ci][1];
+              const xj = ring[cj][0], yj = ring[cj][1];
+              if (((yi > lat) !== (yj > lat)) && (lng < (xj - xi) * (lat - yi) / ((yj - yi) || 1e-12) + xi)) inside2 = !inside2;
+            }
+            if (inside2) hit = true;
+          }
+          if (!hit) continue;
+          const bb = (f2.__bb || (f2.__bb = (function () {
+            let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+            g2.coordinates.forEach(function (r) { r.forEach(function (q) { if (q[0] < x0) x0 = q[0]; if (q[1] < y0) y0 = q[1]; if (q[0] > x1) x1 = q[0]; if (q[1] > y1) y1 = q[1]; }); });
+            return [x0, y0, x1, y1];
+          })()));
+          const size = Math.sqrt((bb[2] - bb[0]) ** 2 + (bb[3] - bb[1]) ** 2) || 1;
+          const ratio = 1 / size;
+          if (ratio > bestRatio) { bestRatio = ratio; bestName = nm2; }
+        }
+        return bestName;
+      }
+
+      const holder = document.getElementById('map');
+      if (!holder) return;
+      holder.addEventListener('mousemove', function (e) {
+        if (currentHoverName) return;   // ★ 已经显示卡片：停止取点，卡片位置固定不跟鼠标
+        if (raf) return;
+        raf = setTimeout(function () {
+          raf = 0;
+          if (isOverBox) return;
+          const rect = holder.getBoundingClientRect();
+          const name = pickByPoint(e.clientX - rect.left, e.clientY - rect.top);
+          const html = name ? provinceDataMap[name] : '';
+          if (name && html) {
+            keepTooltip();
+            currentHoverName = name;
+            tooltipEl.__areaName = name;
+            tooltipEl.innerHTML = html;
+            rememberMouse(e.clientX, e.clientY);
+            placeTooltipAt();
+            return;
+          }
+          if (currentHoverName && !hideTimer) scheduleHide();
+        }, 16);
+      }, { passive: true });
+      holder.addEventListener('mouseleave', function () {
+        if (!isOverBox) scheduleHide();
+      });
+    })();
+
+    let hoverAnchor = null;
+    function rememberMouse(x, y) {
+      if (!isFinite(x) || !isFinite(y)) return;
+      hoverAnchor = { x: x, y: y };
+    }
+    function placeTooltipAt() {
+      let cx = null, cy = null;
+      if (hoverAnchor) { cx = hoverAnchor.x; cy = hoverAnchor.y; }
+      if (cx === null && lastPointer) { cx = lastPointer.clientX || lastPointer.x; cy = lastPointer.clientY || lastPointer.y; }
+      if (!isFinite(cx) || !isFinite(cy)) { cx = window.innerWidth / 2; cy = window.innerHeight / 2; }
+      tooltipEl.style.display = 'block';
+      tooltipEl.style.transform = 'none';
+      tooltipEl.style.bottom = 'auto';
+      const w = tooltipEl.offsetWidth || 360;
+      const h = tooltipEl.offsetHeight || 200;
+      const gap = 10;
+      let x = cx + 24;
+      if (x + w > window.innerWidth - 8) x = cx - w - 24;
+      if (x < 8) x = Math.max(8, Math.min(cx - w / 2, window.innerWidth - w - 8));
+      let y = cy - h / 2;
+      if (y < 64) y = 64;
+      if (y + h > window.innerHeight - gap) y = window.innerHeight - h - gap;
+      if (y < gap) y = gap;
+      tooltipEl.style.left = x + 'px';
+      tooltipEl.style.top = y + 'px';
+    }
+
+    let lastInsideAt = 0;
+    const HIDE_DELAY_MS = 1600;
+    function hideTooltipNow() {
+      if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+      lastInsideAt = 0;
+      tooltipEl.style.display = 'none';
+      currentHoverName = null;
+      tooltipEl.__areaName = '';
+    }
+    function scheduleHide() {
+      if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+      hideTimer = setTimeout(function () {
+        hideTimer = null;
+        if (isOverBox) return;
+        if (Date.now() - lastInsideAt < HIDE_DELAY_MS - 50) return;
+        hideTooltipNow();
+      }, HIDE_DELAY_MS);
+    }
+    function keepTooltip() {
+      if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+      lastInsideAt = Date.now();
+    }
+
+    function hideTooltip() {
+      if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+      isOverBox = false;
+      currentHoverName = null;
+      if (tooltipEl) tooltipEl.style.display = 'none';
+    }
+
+    if (!isMobile) {
+      myChart.on('mouseover', function (params) {
+        if (!provinceDataMap[params.name]) return;
+        if (isOverBox || currentHoverName === params.name) return;
+        clearTimeout(hideTimer);
+        currentHoverName = params.name;
+        tooltipEl.innerHTML = provinceDataMap[params.name];
+        tooltipEl.style.transform = 'none';
+        tooltipEl.style.bottom = 'auto';
+        tooltipEl.style.display = 'block';
+        const e2 = (params.event && params.event.event) || lastPointer || { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+        rememberMouse(Number(e2.clientX) || window.innerWidth / 2, Number(e2.clientY) || window.innerHeight / 2);
+        placeTooltipAt();
+      });
+
+      myChart.on('mouseout', function () {
+        if (currentHoverName && !hideTimer) scheduleHide();
+      });
+
+      tooltipEl.addEventListener('mouseenter', function () { isOverBox = true; keepTooltip(); });
+      tooltipEl.addEventListener('mouseleave', function () { isOverBox = false; hideTooltipNow(); });
+    }
+
+    // 手机端：点击显示 / 收起
+    myChart.on('click', function (params) {
+      if (!isMobile || !provinceDataMap[params.name]) return;
+      if (tooltipEl.style.display === 'block' && currentHoverName === params.name) {
+        hideTooltip();
+        return;
+      }
+      currentHoverName = params.name;
+      tooltipEl.innerHTML = provinceDataMap[params.name];
+      tooltipEl.style.left = '50%';
+      tooltipEl.style.top = 'auto';
+      tooltipEl.style.bottom = '50px';
+      tooltipEl.style.transform = 'translateX(-50%)';
+      tooltipEl.style.maxWidth = '90vw';
+      tooltipEl.style.whiteSpace = 'normal';
+      tooltipEl.style.display = 'block';
+    });
+
+    myChart.getZr().on('click', function (event) {
+      if (isMobile && !event.target) hideTooltip();
+    });
+
+    window.addEventListener('resize', () => { myChart.resize(); hideTooltip(); });
+  </script>
+</body>
+</html>
