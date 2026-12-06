@@ -251,7 +251,13 @@
   function init(cfg) {
     if (S.inited) return;
     S.cfg = Object.assign({}, DEFAULTS, cfg || {});
-    S.cfg.apiBase = String(S.cfg.apiBase || global.location.origin).replace(/\/+$/, '');
+    S.cfg.apiBase = String(
+      S.cfg.apiBase || (global.HSLUpload && global.HSLUpload.CONFIG.apiBase) || global.location.origin
+    ).replace(/\/+$/, '');
+    // 图片上传模块也要指向同一个主机，否则会各自用不同的默认值
+    if (global.HSLUpload && global.HSLUpload.CONFIG) {
+      global.HSLUpload.CONFIG.apiBase = S.cfg.apiBase;
+    }
     S.inited = true;
 
     var mask = $('hsl-up-mask');

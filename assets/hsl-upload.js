@@ -15,11 +15,17 @@
 (function (global) {
   'use strict';
 
+  /* Worker 接口域名（和静态页面所在的 GitHub Pages 不是同一个主机） */
+  var DEFAULT_API_BASE = 'https://scenery.horizonsimlabs.dpdns.org';
+
   /* ---------------- 配置 ---------------- */
   var CONFIG = {
-    // 接口主机：默认当前站点同源（即 scenery.horizonsimlabs.dpdns.org）。
-    // 如果以后 API 换到别的域名，只改这一行即可（或页面里设 window.HSL_API_BASE）。
-    apiBase: (global.HSL_API_BASE || global.location.origin || '').replace(/\/+$/, ''),
+    // 接口主机：Worker 的地址（和前端页面不是同一个域名！）
+    //   前端页面  https://horizonsimlabs.dpdns.org  (GitHub Pages)
+    //   Worker    https://scenery.horizonsimlabs.dpdns.org  ← 图片上传 + 反代都在这里
+    // 优先级：window.HSL_API_BASE > DEFAULT_API_BASE > 同源
+    apiBase: (global.HSL_API_BASE || DEFAULT_API_BASE || global.location.origin || '')
+      .replace(/\/+$/, ''),
     maxBytes: 5 * 1024 * 1024,          // 硬上限 5MB
     compressOverBytes: 900 * 1024,      // 超过 900KB 就尝试压缩
     compressTargetBytes: 900 * 1024,    // 压缩目标
