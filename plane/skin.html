@@ -62,8 +62,9 @@
         .download-btn:hover { background: #2563eb; }
         .empty-state { grid-column: 1 / -1; text-align: center; padding: 50px; color: #94a3b8; font-size: 1.1rem; }
     </style>
+    <link rel="stylesheet" href="../assets/hsl-uploader.css">
 </head>
-<body>
+<body data-hsl-kind="skin">
     <div class="header">
         <h2>飞机涂装库</h2>
         <a href="../plane.html" class="back-link">← 返回飞机分类</a>
@@ -185,6 +186,85 @@
         }
         
         init();
+    </script>
+
+    <!-- ============ 上传我的涂装 ============ -->
+    <div class="hsl-up-mask" id="hsl-up-mask" role="dialog" aria-modal="true" aria-labelledby="hsl-up-title">
+      <div class="hsl-up-modal">
+        <div class="hsl-up-head">
+          <h3 id="hsl-up-title">上传我自己的涂装</h3>
+          <button type="button" class="hsl-up-x" id="hsl-up-close" aria-label="关闭">×</button>
+        </div>
+        <div class="hsl-up-sub" id="hsl-up-sub">提交后进入审核队列，管理员通过后才会出现在涂装列表里。</div>
+
+        <form id="hsl-up-form" novalidate>
+          <div class="hsl-up-field">
+            <label for="hsl-up-name">涂装名称<span class="req">*</span></label>
+            <input id="hsl-up-name" name="name" maxlength="80" placeholder="例如：A350国航2020彩绘">
+          </div>
+
+          <div class="hsl-up-row">
+            <div class="hsl-up-field grow">
+              <label for="hsl-up-aircraft">机型<span class="req">*</span></label>
+              <input id="hsl-up-aircraft" name="aircraft" maxlength="60" placeholder="例如：Airbus A350">
+            </div>
+            <div class="hsl-up-field grow">
+              <label for="hsl-up-airline">航司</label>
+              <input id="hsl-up-airline" name="airline" maxlength="60" placeholder="例如：中国国际航空">
+            </div>
+          </div>
+
+          <div class="hsl-up-field">
+            <label for="hsl-up-author">作者<span class="req">*</span></label>
+            <input id="hsl-up-author" name="author" maxlength="60" placeholder="你的名字或昵称">
+          </div>
+
+          <div class="hsl-up-field">
+            <label for="hsl-up-link">下载链接<span class="req">*</span></label>
+            <input id="hsl-up-link" name="link" maxlength="300" placeholder="https://...">
+          </div>
+
+          <div class="hsl-up-field">
+            <label for="hsl-up-desc">备注</label>
+            <textarea id="hsl-up-desc" name="description" maxlength="800" placeholder="游戏版本要求、安装说明等，可留空"></textarea>
+          </div>
+
+          <div class="hsl-up-field">
+            <label>封面图<span class="req">*</span></label>
+            <div class="hsl-up-drop" id="hsl-up-drop">
+              <input type="file" id="hsl-up-file" accept="image/jpeg,image/png,image/webp" hidden>
+              <div class="hsl-up-drop-inner" id="hsl-up-drop-inner">
+                <div class="hsl-up-drop-icon">🖼</div>
+                <div class="hsl-up-drop-text">点这里选图，或把图片拖进来</div>
+                <div class="hsl-up-drop-hint">仅限 JPG / PNG / WebP，≤ 5MB（超过会自动压缩）</div>
+              </div>
+              <img class="hsl-up-preview" id="hsl-up-preview" alt="封面预览" hidden>
+              <div class="hsl-up-progress" id="hsl-up-progress" hidden><div class="bar" id="hsl-up-bar"></div></div>
+            </div>
+            <div class="hsl-up-status" id="hsl-up-status"></div>
+          </div>
+
+          <div class="hsl-up-msg" id="hsl-up-msg"></div>
+
+          <div class="hsl-up-actions">
+            <button type="button" class="hsl-up-btn" id="hsl-up-cancel">取消</button>
+            <button type="submit" class="hsl-up-btn primary" id="hsl-up-submit">提交审核</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <script src="../assets/hsl-upload.js"></script>
+    <script src="../assets/hsl-uploader.js"></script>
+    <script>
+      HSLUploader.init({
+        kind: 'skin',
+        entryLabel: '上传我的涂装',
+        apiBase: window.HSL_API_BASE || 'https://scenery.horizonsimlabs.dpdns.org',
+        onSuccess: function () {
+          alert('提交成功，等待管理员审核。');
+        }
+      });
     </script>
 </body>
 </html>

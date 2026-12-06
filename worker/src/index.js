@@ -147,19 +147,37 @@ function validateSubmission(body) {
   };
 }
 
-/** 简单的内存限流：每 IP 每小时 N 次提交（Worker 实例级，重启即清零，够用） */
-const RATE = { windowMs: 3600 * 1000, max: 5 };
-const rateBucket = new Map();
+/**
+ * 简单的内存限流：每 IP 每小时 N 次（Worker 实例级，重启即清零，够用）
+ *
+ * 注意：不同接口要分开计数。以前所有接口共用一个桶，导致
+ * 「传几张图 → 投稿就被挡住」，这里改成按 scope 分桶。
+ */
+const RATE_WINDOW_MS = 3600 * 1000;
+const RATE_LIMITS = {
+  submit: 5,    // 地景提交：一小时内 5 条
+  item: 20,     // 飞机资源投稿：一小时内 20 条
+  upload: 120,  // 图片上传：一小时内 120 张（每张图都会调一次）
+};
+const rateBuckets = new Map(); // key: `${scope}:${ip}` → { start, count }
 
-function checkRate(ip) {
+function checkRate(ip, scope) {
+  scope = scope || 'submit';
+  const max = RATE_LIMITS[scope] || 5;
   const now = Date.now();
-  if (rateBucket.size > 2000) {
-    for (const [k, v] of rateBucket) if (now - v.start > RATE.windowMs) rateBucket.delete(k);
+
+  if (rateBuckets.size > 2000) {
+    for (const [k, v] of rateBuckets) if (now - v.start > RATE_WINDOW_MS) rateBuckets.delete(k);
   }
-  const rec = rateBucket.get(ip);
-  if (!rec || now - rec.start > RATE.windowMs) { rateBucket.set(ip, { start: now, count: 1 }); return null; }
+
+  const key = scope + ':' + ip;
+  const rec = rateBuckets.get(key);
+  if (!rec || now - rec.start > RATE_WINDOW_MS) {
+    rateBuckets.set(key, { start: now, count: 1 });
+    return null;
+  }
   rec.count += 1;
-  if (rec.count > RATE.max) return Math.ceil((RATE.windowMs - (now - rec.start)) / 60000);
+  if (rec.count > max) return Math.ceil((RATE_WINDOW_MS - (now - rec.start)) / 60000);
   return null;
 }
 
@@ -236,7 +254,7 @@ function submissionOut(row) {
 /** POST /api/submissions —— 用户提交（公开） */
 async function handleSubmit(request, env) {
   const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
-  const waitMin = checkRate(ip);
+  const waitMin = checkRate(ip, 'submit');
   if (waitMin !== null) throw new HttpError(429, `提交太频繁了，请 ${waitMin} 分钟后再试`);
 
   let body;
@@ -566,7 +584,551 @@ button:disabled{opacity:.45;cursor:not-allowed}
 </body>
 </html>`;
 
+/* ============================================================
+ * 图床上传（ImgBB）+ 图片反代
+ * ------------------------------------------------------------
+ * 设计要点：
+ *   1. 前端传的 MIME / 扩展名不可信，按「文件头魔数」再校验一次。
+ *   2. 图片流式转给 ImgBB，不落盘。
+ *   3. 绝不把 i.ibb.co 直链返回给前端，只返回
+ *        <当前请求 Origin>/api/image-proxy?url=<encodeURIComponent(直链)>
+ *      浏览器只访问我们自己的域名，国内不会被阻断。
+ *   4. 反代严格白名单 i.ibb.co，避免变成开放代理被滥用。
+ *   5. 反代流式透传 upstream.body（不能 await arrayBuffer()）。
+ *
+ * 环境变量：
+ *   IMGBB_KEY   ImgBB API key（必需）
+ *   上传与投稿接口公开开放，不要求用户 Token；靠按 IP 分桶的限流 + 图片魔数校验防滥用。
+ * 可选绑定：
+ *   DB          配了会额外把每次上传记到 image_uploads 表，方便审计
+ * ============================================================ */
+
+const IMGBB_ENDPOINT = 'https://api.imgbb.com/1/upload';
+
+// 只允许这两个域名被反代。i.ibb.co 是 ImgBB 的直链域，thumb.ibb.co 是缩略图域。
+const PROXY_ALLOWED_HOSTS = new Set(['i.ibb.co', 'thumb.ibb.co']);
+
+const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;   // 前端限 5MB，这里放宽到 8MB 容忍边界
+const MAX_PROXY_BYTES = 12 * 1024 * 1024;   // 反代单图上限，防带宽被拖垮
+
+const IMG_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36';
+const IMG_REFERER = 'https://imgbb.com/';
+
+const UPLOADABLE_MIME = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const PROXYABLE_MIME = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif']);
+
+/** 读前 16 字节按魔数判断真实图片类型 */
+async function sniffMime(file) {
+  let head;
+  try {
+    head = new Uint8Array(await file.slice(0, 16).arrayBuffer());
+  } catch (e) {
+    return null;
+  }
+  if (head.length < 12) return null;
+
+  if (head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return 'image/jpeg';
+
+  if (
+    head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47 &&
+    head[4] === 0x0d && head[5] === 0x0a && head[6] === 0x1a && head[7] === 0x0a
+  ) return 'image/png';
+
+  const tag4 = String.fromCharCode(head[0], head[1], head[2], head[3]);
+  if (tag4 === 'GIF8') return 'image/gif';
+
+  const tag8 = String.fromCharCode(head[8], head[9], head[10], head[11]);
+  if (tag4 === 'RIFF' && tag8 === 'WEBP') return 'image/webp';
+
+  return null;
+}
+
+function mimeToExt(mime) {
+  if (mime === 'image/png') return 'png';
+  if (mime === 'image/webp') return 'webp';
+  return 'jpg';
+}
+
+/* --- 下面的上传/投稿接口不要求 USER_TOKEN --- */
+
+
+/** 当前请求的真实来源（优先 Origin，其次按 Host 拼） */
+function requestOrigin(request) {
+  const h = request.headers;
+  const origin = h.get('Origin');
+  if (origin && /^https?:\/\//i.test(origin)) return origin.replace(/\/+$/, '');
+  const host = h.get('Host') || '';
+  const proto = h.get('X-Forwarded-Proto') || 'https';
+  return host ? proto + '://' + host : '';
+}
+
+function buildProxyUrl(origin, directUrl) {
+  return origin + '/api/image-proxy?url=' + encodeURIComponent(directUrl);
+}
+
+/* --- 可选的上传记录（依赖 D1；失败不影响上传） --- */
+let uploadTableReady = false;
+
+async function ensureUploadTable(db) {
+  if (uploadTableReady) return;
+  await db.prepare(
+    `CREATE TABLE IF NOT EXISTS image_uploads (
+       id         INTEGER PRIMARY KEY AUTOINCREMENT,
+       direct_url TEXT NOT NULL,
+       proxy_url  TEXT NOT NULL,
+       mime       TEXT,
+       bytes      INTEGER,
+       thumb_url  TEXT,
+       ip         TEXT,
+       user_agent TEXT,
+       created_at TEXT DEFAULT (datetime('now'))
+     )`
+  ).run();
+  await db.prepare('CREATE INDEX IF NOT EXISTS idx_image_uploads_created ON image_uploads(created_at)').run();
+  uploadTableReady = true;
+}
+
+async function recordUpload(env, row) {
+  if (!env || !env.DB) return;
+  try {
+    await ensureUploadTable(env.DB);
+    await env.DB.prepare(
+      `INSERT INTO image_uploads (direct_url, proxy_url, mime, bytes, thumb_url, ip, user_agent)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).bind(
+      row.directUrl, row.proxyUrl, row.mime || '', row.bytes || 0,
+      row.thumbUrl || '', row.ip || '', String(row.ua || '').slice(0, 300)
+    ).run();
+  } catch (e) {
+    console.warn('recordUpload failed:', e && e.message);
+  }
+}
+
+/** POST /api/upload —— 接收 file，转发 ImgBB，返回代理地址（不要求 USER_TOKEN） */
+async function handleUpload(request, env) {
+  if (request.method !== 'POST') {
+    return json({ ok: false, error: 'Method Not Allowed' }, 405);
+  }
+  if (!env || !env.IMGBB_KEY) {
+    return json({ ok: false, error: '上传服务未配置：Worker 缺少环境变量 IMGBB_KEY' }, 503);
+  }
+
+  let form;
+  try {
+    form = await request.formData();
+  } catch (e) {
+    return json({ ok: false, error: '请求格式错误：请用 multipart/form-data 提交' }, 400);
+  }
+
+  // 限流：没有 token 之后这是主要防线
+  const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+  const waitMin = checkRate(ip, 'upload');
+  if (waitMin !== null) {
+    return json({ ok: false, error: `上传太频繁了，请 ${waitMin} 分钟后再试` }, 429);
+  }
+
+  // 2. 文件
+  const file = form.get('file');
+  if (!file || typeof file === 'string' || typeof file.stream !== 'function') {
+    return json({ ok: false, error: '没有收到文件字段 file' }, 400);
+  }
+  if (!file.size) return json({ ok: false, error: '文件是空的' }, 400);
+  if (file.size > MAX_UPLOAD_BYTES) {
+    return json({
+      ok: false,
+      error: `文件太大（${(file.size / 1024 / 1024).toFixed(2)}MB），最多 ${MAX_UPLOAD_BYTES / 1024 / 1024}MB`,
+    }, 413);
+  }
+
+  // 3. 魔数
+  const realMime = await sniffMime(file);
+  if (!realMime) return json({ ok: false, error: '不是有效的图片文件（读不到图片文件头）' }, 400);
+  if (!UPLOADABLE_MIME.has(realMime)) {
+    return json({ ok: false, error: `不支持的图片类型：${realMime}` }, 415);
+  }
+
+  // 4. 转发 ImgBB（字段名必须是 image）
+  const upForm = new FormData();
+  upForm.append('image', file, 'upload.' + mimeToExt(realMime));
+
+  let upstream;
+  try {
+    upstream = await fetch(`${IMGBB_ENDPOINT}?key=${encodeURIComponent(env.IMGBB_KEY)}`, {
+      method: 'POST',
+      body: upForm,
+      headers: { 'Accept': 'application/json', 'User-Agent': IMG_UA },
+    });
+  } catch (e) {
+    return json({ ok: false, error: '图床连接失败：' + (e && e.message ? e.message : String(e)) }, 502);
+  }
+
+  let payload = null;
+  try { payload = await upstream.json(); } catch (e) { payload = null; }
+
+  if (!upstream.ok || !payload || payload.success === false || !payload.data) {
+    const detail =
+      (payload && payload.error && (payload.error.message || payload.error.code)) ||
+      `HTTP ${upstream.status}`;
+    return json({ ok: false, error: '图床上传失败：' + detail }, 502);
+  }
+
+  const data = payload.data;
+  const directUrl = data.url || data.display_url;
+  if (!directUrl || !/^https:\/\/i\.ibb\.co\//i.test(directUrl)) {
+    return json({ ok: false, error: '图床返回的直链不合法，已拒绝' }, 502);
+  }
+
+  // 5. 拼代理地址
+  const origin = requestOrigin(request);
+  if (!origin) return json({ ok: false, error: '读不到请求的 Origin，无法生成代理地址' }, 500);
+
+  const proxyUrl = buildProxyUrl(origin, directUrl);
+  const thumbDirect = (data.thumb && data.thumb.url) || '';
+  const thumbProxy = /^https:\/\/i\.ibb\.co\//i.test(thumbDirect)
+    ? buildProxyUrl(origin, thumbDirect)
+    : proxyUrl;
+
+  await recordUpload(env, {
+    directUrl,
+    proxyUrl,
+    mime: realMime,
+    bytes: file.size,
+    thumbUrl: thumbProxy,
+    ip,
+    ua: request.headers.get('User-Agent') || '',
+  });
+
+  return json({
+    ok: true,
+    url: proxyUrl,       // ← 前端存这个
+    thumb: thumbProxy,   // ← 列表用，更省流量
+    direct: directUrl,   // ← 仅供调试，前端不要直接展示
+    size: file.size,
+    mime: realMime,
+  });
+}
+
+/** GET /api/image-proxy?url=<i.ibb.co 直链> —— 白名单反代，流式透传 */
+async function handleImageProxy(request, url) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return new Response('Method Not Allowed', {
+      status: 405, headers: { 'Content-Type': 'text/plain; charset=utf-8', ...CORS },
+    });
+  }
+
+  const target = url.searchParams.get('url');
+  if (!target) {
+    return new Response('缺少 url 参数', {
+      status: 400, headers: { 'Content-Type': 'text/plain; charset=utf-8', ...CORS },
+    });
+  }
+
+  // 白名单：必须 https + i.ibb.co 开头，且不能带认证信息或非常规端口
+  let parsed;
+  try { parsed = new URL(target); } catch (e) { parsed = null; }
+  const errPlain = (msg, status) => new Response(msg, {
+    status,
+    headers: { 'Content-Type': 'text/plain; charset=utf-8', ...CORS },
+  });
+
+  if (!parsed) return errPlain('url 参数不是合法网址', 400);
+  if (parsed.protocol !== 'https:') return errPlain('只允许 https 链接', 400);
+  if (!PROXY_ALLOWED_HOSTS.has(parsed.hostname.toLowerCase())) {
+    return errPlain('不允许代理该域名（白名单只含 i.ibb.co）', 403);
+  }
+  if (parsed.username || parsed.password || (parsed.port && parsed.port !== '443')) {
+    return errPlain('不允许代理带认证信息或非标准端口的链接', 403);
+  }
+
+  // 回源
+  let upstream;
+  try {
+    upstream = await fetch(parsed.toString(), {
+      method: 'GET',
+      headers: {
+        'User-Agent': IMG_UA,
+        'Referer': IMG_REFERER,
+        'Accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+        'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+      },
+      redirect: 'follow',
+    });
+  } catch (e) {
+    return errPlain('图片回源失败：' + (e && e.message ? e.message : String(e)), 502);
+  }
+
+  if (!upstream.ok || !upstream.body) {
+    return errPlain(
+      `图片回源失败：图床返回 HTTP ${upstream.status}` +
+        (upstream.status === 404 ? '（图片已被删除或链接失效）' : ''),
+      502
+    );
+  }
+
+  // 体积保护
+  const len = Number(upstream.headers.get('Content-Length') || 0);
+  if (len && len > MAX_PROXY_BYTES) {
+    return errPlain(
+      `图片太大（${(len / 1024 / 1024).toFixed(1)}MB），超过 ${MAX_PROXY_BYTES / 1024 / 1024}MB 限制`,
+      502
+    );
+  }
+
+  // Content-Type：优先回源值（必须是认识的图片类型），否则按魔数兜底
+  let contentType = (upstream.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+  if (!PROXYABLE_MIME.has(contentType)) {
+    let sniffed = null;
+    try {
+      const head = new Uint8Array(await upstream.clone().slice(0, 16).arrayBuffer());
+      if (head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) sniffed = 'image/jpeg';
+      else if (head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47) sniffed = 'image/png';
+      else if (String.fromCharCode(head[0], head[1], head[2], head[3]) === 'GIF8') sniffed = 'image/gif';
+      else if (
+        String.fromCharCode(head[0], head[1], head[2], head[3]) === 'RIFF' &&
+        String.fromCharCode(head[8], head[9], head[10], head[11]) === 'WEBP'
+      ) sniffed = 'image/webp';
+    } catch (e) { /* 读不到就放弃 */ }
+    if (!sniffed) {
+      return errPlain('回源内容不是图片（Content-Type: ' + (contentType || '未知') + '）', 502);
+    }
+    contentType = sniffed;
+  }
+
+  // 流式透传（关键：不能 await arrayBuffer()）
+  return new Response(upstream.body, {
+    status: 200,
+    headers: {
+      'Content-Type': contentType,
+      'Access-Control-Allow-Origin': '*',
+      'Cache-Control': 'public, max-age=31536000, immutable',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'",
+    },
+  });
+}
+
 /** GET /api/landscapes 等 老逻辑（保持原样） */
+
+/* ============================================================
+ * 飞机资源（涂装 / 功能 / 音效）投稿
+ * ------------------------------------------------------------
+ *   item_submissions  用户投稿（图片存的是代理地址）
+ *   item_rows         审核通过后的成品行，供页面读取
+ *
+ * 环境变量：无（公开接口，按 IP 限流）
+ * 可选绑定：ITEM_DB（没配就用 DB）
+ * ============================================================ */
+
+const ITEM_KINDS = new Set(['skin', 'function', 'sound']);
+const KIND_LABEL = { skin: '涂装', function: '功能', sound: '音效' };
+
+const ITEM_LIMITS = {
+  name: 80, aircraft: 60, airline: 60, category: 40,
+  author: 60, link: 300, description: 800,
+};
+
+const MAX_ITEM_IMAGES = 6;
+
+let itemTableReady = false;
+
+async function ensureItemTables(db) {
+  if (itemTableReady) return;
+  await db.prepare(
+    `CREATE TABLE IF NOT EXISTS item_submissions (
+       id          INTEGER PRIMARY KEY AUTOINCREMENT,
+       kind        TEXT NOT NULL,
+       name        TEXT NOT NULL,
+       aircraft    TEXT,
+       airline     TEXT,
+       category    TEXT,
+       author      TEXT,
+       link        TEXT,
+       description TEXT,
+       image       TEXT,
+       images      TEXT,
+       ip          TEXT,
+       status      TEXT NOT NULL DEFAULT 'pending',
+       created_at  TEXT DEFAULT (datetime('now'))
+     )`
+  ).run();
+  await db.prepare('CREATE INDEX IF NOT EXISTS idx_item_submissions_status ON item_submissions(kind, status, id)').run();
+  itemTableReady = true;
+}
+
+/** 投稿表可能在独立库里，用 ITEM_DB 绑定可以单独指向 */
+function itemDb(env) {
+  return (env && (env.ITEM_DB || env.DB)) || null;
+}
+
+function cleanField(value, max, label, required) {
+  const s = String(value === null || value === undefined ? '' : value)
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+    .trim();
+  if (required && !s) throw new HttpError(400, `${label}是必填项`);
+  if (s.length > max) throw new HttpError(400, `${label}太长了（最多 ${max} 个字符）`);
+  return s;
+}
+
+/** 只接受我们自己的代理地址 / 站内相对路径 / 已知图床直链 */
+function checkImageUrl(url, label) {
+  const s = String(url || '').trim();
+  if (!s) return '';
+  if (/^\/api\/image-proxy\?url=https(%3A|:)/i.test(s)) return s;
+  if (/^https?:\/\/[^/]+\/api\/image-proxy\?url=/i.test(s)) return s;
+  if (/^\.{0,2}\/[^\s:]+$/i.test(s)) return s;                 // ./image/xxx.jpg
+  if (/^https:\/\/i\.ibb\.co\/[^\s]+$/i.test(s)) return s;     // 兼容历史直链
+  throw new HttpError(400, `${label}的链接不合法`);
+}
+
+/** POST /api/upload-item —— 用户投稿（公开，靠限流 + 字段校验防滥用） */
+async function handleUploadItem(request, env) {
+  if (request.method !== 'POST') return json({ ok: false, error: 'Method Not Allowed' }, 405);
+
+  const db = itemDb(env);
+  if (!db) return json({ ok: false, error: '投稿服务未配置：缺少 D1 绑定' }, 503);
+
+  let body;
+  try { body = await request.json(); }
+  catch (e) { return json({ ok: false, error: '请求体不是合法的 JSON' }, 400); }
+
+  const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+
+  const waitMin = checkRate(ip, 'item');
+  if (waitMin !== null) throw new HttpError(429, `提交太频繁了，请 ${waitMin} 分钟后再试`);
+
+  const kind = String(body.kind || '').trim();
+  if (!ITEM_KINDS.has(kind)) {
+    return json({ ok: false, error: 'kind 必须是 skin / function / sound 之一' }, 400);
+  }
+
+  const v = {
+    kind,
+    name: cleanField(body.name, ITEM_LIMITS.name, '名称', true),
+    aircraft: cleanField(body.aircraft, ITEM_LIMITS.aircraft, '机型', true),
+    airline: kind === 'skin' ? cleanField(body.airline, ITEM_LIMITS.airline, '航司', false) : '',
+    category: kind === 'sound' ? cleanField(body.category, ITEM_LIMITS.category, '分类', false) : '',
+    author: cleanField(body.author, ITEM_LIMITS.author, '作者', true),
+    link: cleanField(body.link, ITEM_LIMITS.link, '下载链接', true),
+    description: cleanField(body.description, ITEM_LIMITS.description, '介绍', false),
+  };
+
+  if (!/^https?:\/\/\S+$/i.test(v.link)) {
+    throw new HttpError(400, '下载链接必须以 http:// 或 https:// 开头');
+  }
+
+  const image = checkImageUrl(body.image, '封面图');
+  if (!image) throw new HttpError(400, '请先上传一张封面图');
+
+  const rawImages = Array.isArray(body.images) ? body.images : [];
+  if (rawImages.length > MAX_ITEM_IMAGES) {
+    throw new HttpError(400, `详情截图最多 ${MAX_ITEM_IMAGES} 张`);
+  }
+  const images = rawImages.map(function (u, i) {
+    return checkImageUrl(u, '第 ' + (i + 1) + ' 张详情截图');
+  }).filter(Boolean);
+
+  await ensureItemTables(db);
+
+  const res = await db.prepare(
+    `INSERT INTO item_submissions
+       (kind, name, aircraft, airline, category, author, link, description, image, images, ip, status)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`
+  ).bind(
+    v.kind, v.name, v.aircraft, v.airline, v.category,
+    v.author, v.link, v.description, image, JSON.stringify(images), ip
+  ).run();
+
+  return json({ ok: true, id: res.meta && res.meta.last_row_id, message: '提交成功，等待管理员审核' }, 201);
+}
+
+/** GET /api/admin/items?kind=skin&status=pending —— 投稿审核列表 */
+async function handleAdminItems(env, url) {
+  const db = itemDb(env);
+  if (!db) throw new HttpError(503, '没有绑定 D1');
+  await ensureItemTables(db);
+
+  const kind = (url.searchParams.get('kind') || 'all').trim();
+  const status = (url.searchParams.get('status') || 'pending').trim();
+
+  const where = [];
+  const args = [];
+  if (ITEM_KINDS.has(kind)) { where.push('kind = ?'); args.push(kind); }
+  if (status !== 'all') { where.push('status = ?'); args.push(status); }
+
+  const sql = 'SELECT * FROM item_submissions' +
+    (where.length ? ' WHERE ' + where.join(' AND ') : '') +
+    ' ORDER BY id DESC LIMIT 300';
+
+  const res = await db.prepare(sql).bind(...args).all();
+  const data = (res.results || []).map(function (r) {
+    let imgs = [];
+    try { imgs = JSON.parse(r.images || '[]'); } catch (e) { imgs = []; }
+    return {
+      id: r.id, kind: r.kind, name: r.name,
+      aircraft: r.aircraft || '', airline: r.airline || '', category: r.category || '',
+      author: r.author || '', link: r.link || '', description: r.description || '',
+      image: r.image || '', images: imgs,
+      status: r.status, createdAt: r.created_at,
+    };
+  });
+  return json({ ok: true, count: data.length, data });
+}
+
+/** 审核通过时转成页面能直接读的一行（字段名对齐各页 JSON） */
+function itemRowFor(kind, row) {
+  const imgs = (function () {
+    try { return JSON.parse(row.images || '[]'); } catch (e) { return []; }
+  })();
+  if (kind === 'skin') {
+    return { name: row.name, aircraft: row.aircraft, airline: row.airline, author: row.author, image: row.image, link: row.link };
+  }
+  if (kind === 'sound') {
+    return { name: row.name, aircraft: row.aircraft, category: row.category, author: row.author, image: row.image, link: row.link };
+  }
+  return {
+    name: row.name, aircraft: row.aircraft, author: row.author,
+    image: row.image, images: imgs.length ? imgs : [row.image],
+    link: row.link, description: row.description,
+  };
+}
+
+/** POST /api/admin/items/:id/approve|reject —— 审核 */
+async function handleAdminItemAction(env, id, action) {
+  const db = itemDb(env);
+  if (!db) throw new HttpError(503, '没有绑定 D1');
+  await ensureItemTables(db);
+
+  const row = await db.prepare('SELECT * FROM item_submissions WHERE id = ?').bind(id).first();
+  if (!row) throw new HttpError(404, '这条投稿不存在');
+  if (row.status !== 'pending') throw new HttpError(409, `这条投稿已经处理过了（当前状态：${row.status}）`);
+
+  if (action === 'reject') {
+    await db.prepare("UPDATE item_submissions SET status = 'rejected' WHERE id = ? AND status = 'pending'").bind(id).run();
+    return json({ ok: true, id, status: 'rejected' });
+  }
+
+  // 通过：先落进 item_rows（页面数据源），再改状态
+  let wrote = false;
+  let warn = '';
+  try {
+    await db.prepare(
+      `CREATE TABLE IF NOT EXISTS item_rows (
+         id         INTEGER PRIMARY KEY AUTOINCREMENT,
+         kind       TEXT NOT NULL,
+         payload    TEXT NOT NULL,
+         created_at TEXT DEFAULT (datetime('now'))
+       )`
+    ).run();
+    await db.prepare('INSERT INTO item_rows (kind, payload) VALUES (?, ?)')
+      .bind(row.kind, JSON.stringify(itemRowFor(row.kind, row))).run();
+    wrote = true;
+  } catch (e) {
+    warn = '已标记通过，但写入 item_rows 失败：' + (e && e.message ? e.message : String(e));
+  }
+
+  await db.prepare("UPDATE item_submissions SET status = 'approved' WHERE id = ?").bind(id).run();
+  return json({ ok: true, id, status: 'approved', wroteItemRow: wrote, warning: warn });
+}
 
 /** 表结构探测结果缓存，避免每次请求都 PRAGMA */
 let schemaCache = null;
@@ -640,6 +1202,24 @@ export default {
       return new Response(null, { status: 204, headers: CORS });
     }
 
+    // 图片相关：这两个路由不依赖 D1，放在最前面，别被下面的 DB 校验挡住
+    if (path === '/api/upload') {
+      try {
+        return await handleUpload(request, env);
+      } catch (e) {
+        return json({ ok: false, error: (e && e.message) || String(e) }, 500);
+      }
+    }
+    if (path === '/api/image-proxy') {
+      try {
+        return await handleImageProxy(request, url);
+      } catch (e) {
+        return new Response('图片代理内部错误：' + ((e && e.message) || String(e)), {
+          status: 500, headers: { 'Content-Type': 'text/plain; charset=utf-8', ...CORS },
+        });
+      }
+    }
+
     // 审核界面与提交接口走统一的错误包装（把 HttpError 变成 JSON）
     try {
       if (path === '/admin' || path === '/admin/') {
@@ -655,6 +1235,10 @@ export default {
         return await handleSubmit(request, env);
       }
 
+      if (path === '/api/upload-item') {
+        return await handleUploadItem(request, env);
+      }
+
       if (path.startsWith('/api/admin/')) {
         if (method !== 'GET' && method !== 'POST') return json({ ok: false, error: 'Method Not Allowed' }, 405);
         await requireAdmin(request, env, url);
@@ -667,6 +1251,16 @@ export default {
           const id = Number(m[1]);
           return m[2] === 'approve' ? await handleApprove(env, id) : await handleReject(env, id);
         }
+
+        // 飞机资源投稿审核
+        if (path === '/api/admin/items' && method === 'GET') {
+          return await handleAdminItems(env, url);
+        }
+        const mi = path.match(/^\/api\/admin\/items\/(\d+)\/(approve|reject)$/);
+        if (mi && method === 'POST') {
+          return await handleAdminItemAction(env, Number(mi[1]), mi[2]);
+        }
+
         if (path === '/api/admin/backup') {
           return await handleBackup(env);
         }
@@ -696,6 +1290,12 @@ export default {
         routes: [
           'GET  /api/landscapes',
           'POST /api/submissions',
+          'POST /api/upload',
+          'GET  /api/image-proxy?url=',
+          'POST /api/upload-item',
+          'GET  /api/admin/items?kind=skin|function|sound&status=pending|approved|rejected|all',
+          'POST /api/admin/items/:id/approve',
+          'POST /api/admin/items/:id/reject',
           'GET  /api/admin/submissions?status=pending|approved|rejected|all',
           'POST /api/admin/submissions/:id/approve',
           'POST /api/admin/submissions/:id/reject',
