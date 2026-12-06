@@ -446,9 +446,14 @@ button:disabled{opacity:.45;cursor:not-allowed}
   }
 
   function api(path, method) {
+    return apiWithToken(path, method, token);
+  }
+
+  /** 用指定口令发一次请求（登录时口令还没写进 token 变量，得单独传） */
+  function apiWithToken(path, method, tk) {
     return fetch(BASE + path, {
       method: method || 'GET',
-      headers: { 'X-Admin-Token': token }
+      headers: { 'X-Admin-Token': tk }
     }).then(function (r) {
       return r.json().catch(function () { return { ok: false, error: 'HTTP ' + r.status }; })
         .then(function (b) { return { status: r.status, body: b }; });
@@ -458,24 +463,26 @@ button:disabled{opacity:.45;cursor:not-allowed}
   function login() {
     var t = $('token').value.trim();
     if (!t) return;
-    fetch(BASE + '/api/admin/submissions?status=pending', { headers: { 'X-Admin-Token': t } })
-      .then(function (r) { return r.json().then(function (b) { return { status: r.status, body: b }; }); })
+    var m = $('loginMsg');
+    m.className = 'msg';
+    m.textContent = '正在验证…';
+
+    apiWithToken('/api/admin/submissions?status=pending', 'GET', t)
       .then(function (res) {
-        if (res.status !== 200 || !res.body.ok) {
-          var m = $('loginMsg');
-          m.textContent = res.body.error || ('HTTP ' + res.status);
+        if (res.status !== 200 || !res.body || !res.body.ok) {
+          m.textContent = (res.body && res.body.error) || ('HTTP ' + res.status);
           m.className = 'msg err';
           return;
         }
         token = t;
-        sessionStorage.setItem(KEY, t);
+        try { sessionStorage.setItem(KEY, t); } catch (e) {}
         $('loginView').style.display = 'none';
         $('mainView').style.display = 'block';
-        render(res.body.data);
+        // 统一走 load()，让它按当前 kindTab 决定渲染哪一类数据
+        load();
       })
       .catch(function (e) {
-        var m = $('loginMsg');
-        m.textContent = '请求失败：' + e.message;
+        m.textContent = '请求失败：' + (e && e.message ? e.message : e);
         m.className = 'msg err';
       });
   }
@@ -522,6 +529,21 @@ button:disabled{opacity:.45;cursor:not-allowed}
   /* ---------- 飞机资源（涂装 / 功能 / 音效）卡片 ---------- */
   var KIND_LABEL = { skin: '涂装', function: '功能', sound: '音效' };
 
+  /**
+   * 数据库里存的是上传那一刻拼出来的代理地址，域名有可能不对
+   * （早期版本用的是前端页面的 Origin）。这里统一改写成当前 Worker 主机，
+   * 只要 url 参数本身合法就能正常显示。
+   */
+  function fixProxy(u) {
+    if (!u) return '';
+    // 注意：这里不能用正则字面量 —— 反斜杠在模板字符串里会被吃掉，
+    // 变成 // 开头的注释，导致整段脚本语法错误。用 indexOf 最稳。
+    var key = '/api/image-proxy?url=';
+    var i = String(u).indexOf(key);
+    if (i < 0) return u;
+    return BASE + key + String(u).slice(i + key.length);
+  }
+
   function itemCard(it) {
     var link = function (u) {
       if (!u) return '<span class="muted">-</span>';
@@ -529,8 +551,9 @@ button:disabled{opacity:.45;cursor:not-allowed}
     };
     var img = function (u) {
       if (!u) return '';
-      return '<a href="' + esc(u) + '" target="_blank" rel="noopener noreferrer">' +
-        '<img src="' + esc(u) + '" alt="" loading="lazy" ' +
+      var fixed = fixProxy(u);
+      return '<a href="' + esc(fixed) + '" target="_blank" rel="noopener noreferrer">' +
+        '<img src="' + esc(fixed) + '" alt="" loading="lazy" ' +
         'style="width:180px;height:110px;object-fit:cover;border-radius:8px;border:1px solid var(--line);display:block"></a>';
     };
     var acts = status === 'pending'
@@ -540,7 +563,9 @@ button:disabled{opacity:.45;cursor:not-allowed}
         '</div>'
       : '';
 
-    var gallery = (it.images || []).filter(function (u) { return u && u !== it.image; });
+    var gallery = (it.images || [])
+      .map(fixProxy)
+      .filter(function (u) { return u && u !== fixProxy(it.image); });
 
     return '<div class="item">' +
       '<div class="item-head">' +
@@ -742,14 +767,19 @@ function mimeToExt(mime) {
 /* --- 下面的上传/投稿接口不要求 USER_TOKEN --- */
 
 
-/** 当前请求的真实来源（优先 Origin，其次按 Host 拼） */
+/**
+ * 生成代理地址时要用的主机 —— 必须以 Worker 自己的主机为准。
+ *
+ * 绝对不能优先用 Origin：页面可能部署在另一个域名（GitHub Pages），
+ * 那样拼出来的地址指向一个根本没有 /api/image-proxy 的主机，图片就 404/405。
+ * Worker 只要还在同一个自定义域名下，Host 就是正确的。
+ */
 function requestOrigin(request) {
   const h = request.headers;
-  const origin = h.get('Origin');
-  if (origin && /^https?:\/\//i.test(origin)) return origin.replace(/\/+$/, '');
   const host = h.get('Host') || '';
+  if (!host) return '';
   const proto = h.get('X-Forwarded-Proto') || 'https';
-  return host ? proto + '://' + host : '';
+  return proto + '://' + host;
 }
 
 function buildProxyUrl(origin, directUrl) {
@@ -1182,6 +1212,39 @@ function itemRowFor(kind, row) {
   };
 }
 
+/** GET /api/items?kind=skin|function|sound —— 页面读取审核通过的数据（公开） */
+async function handlePublicItems(request, env, url) {
+  if (request.method !== 'GET') {
+    return json({ ok: false, error: 'Method Not Allowed' }, 405);
+  }
+  const db = itemDb(env);
+  if (!db) return json({ ok: false, error: '没有绑定 D1' }, 503);
+
+  const kind = String(url.searchParams.get('kind') || '').trim();
+  if (kind && !ITEM_KINDS.has(kind)) {
+    return json({ ok: false, error: 'kind 必须是 skin / function / sound 之一', data: [] }, 400);
+  }
+
+  await ensureItemTables(db);
+  const sql = kind
+    ? 'SELECT payload FROM item_rows WHERE kind = ? ORDER BY id DESC'
+    : 'SELECT payload FROM item_rows ORDER BY id DESC';
+  const r = kind
+    ? await db.prepare(sql).bind(kind).all()
+    : await db.prepare(sql).all();
+
+  const rows = r.results || [];
+  const data = [];
+  for (const row of rows) {
+    try {
+      data.push(JSON.parse(row.payload));
+    } catch (e) {
+      // 单行坏数据不该拖垮整个列表
+    }
+  }
+  return json({ ok: true, count: data.length, data });
+}
+
 /** POST /api/admin/items/:id/approve|reject —— 审核 */
 async function handleAdminItemAction(env, id, action) {
   const db = itemDb(env);
@@ -1379,6 +1442,7 @@ export default {
         service: 'horizonsimlabs-api',
         routes: [
           'GET  /api/landscapes',
+          'GET  /api/items?kind=skin|function|sound',
           'POST /api/submissions',
           'POST /api/upload',
           'GET  /api/image-proxy?url=',
@@ -1393,6 +1457,10 @@ export default {
         ],
         tables,
       });
+    }
+
+    if (path === '/api/items') {
+      return handlePublicItems(request, env, url);
     }
 
     if (path !== '/api/landscapes') {

@@ -98,13 +98,39 @@
             img.src = 'data:image/svg+xml;charset=UTF-8,%3Csvg%20width%3D%22280%22%20height%3D%22160%22%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%3E%3Crect%20width%3D%22100%25%22%20height%3D%22100%25%22%20fill%3D%22%231e293b%22%2F%3E%3Ctext%20x%3D%2250%25%22%20y%3D%2250%25%22%20font-size%3D%2214%22%20fill%3D%22%2364748b%22%20text-anchor%3D%22middle%22%20alignment-baseline%3D%22middle%22%3E%E6%9A%82%E6%97%A0%E5%9B%BE%E7%89%87%3C%2Ftext%3E%3C%2Fsvg%3E';
         }
 
-        async function init() {
+        // 接口地址：Worker 与页面不同域，必须写全
+        const API_BASE = window.HSL_API_BASE || 'https://scenery.horizonsimlabs.dpdns.org';
+
+        // 先读审核通过的数据（D1），再并上静态 skin.json；接口挂了也能用
+        async function loadAll() {
+            let remote = [];
+            let local = [];
+            try {
+                const r = await fetch(API_BASE + '/api/items?kind=skin', { cache: 'no-store' });
+                if (r.ok) {
+                    const body = await r.json();
+                    if (body && body.ok && Array.isArray(body.data)) remote = body.data;
+                }
+            } catch (e) {
+                console.warn('审核数据读取失败，回落到静态 JSON：', e);
+            }
             try {
                 const res = await fetch('./skin.json?t=' + new Date().getTime());
-                if (!res.ok) throw new Error('找不到 skin.json');
-                allSkins = await res.json();
-                if (!Array.isArray(allSkins)) throw new Error('必须是数组');
-                
+                if (res.ok) {
+                    const j = await res.json();
+                    if (Array.isArray(j)) local = j;
+                }
+            } catch (e) {
+                console.warn('skin.json 读取失败：', e);
+            }
+            return remote.concat(local);
+        }
+
+        async function init() {
+            try {
+                allSkins = await loadAll();
+                if (!allSkins.length) throw new Error('没有任何数据');
+
                 populateFilters(allSkins);
                 renderCards(allSkins);
                 bindFilterEvents();

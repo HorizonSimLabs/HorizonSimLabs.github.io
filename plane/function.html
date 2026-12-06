@@ -275,13 +275,39 @@
         // 不需要额外处理，因为 overlay 点击判断 target 即可
 
         // ---------- 数据加载与渲染 ----------
-        async function init() {
+        // 接口地址：Worker 与页面不同域，必须写全
+        const API_BASE = window.HSL_API_BASE || 'https://scenery.horizonsimlabs.dpdns.org';
+
+        // 先读审核通过的数据（D1），再并上静态 function.json；接口挂了也能用
+        async function loadAll() {
+            let remote = [];
+            let local = [];
+            try {
+                const r = await fetch(API_BASE + '/api/items?kind=function', { cache: 'no-store' });
+                if (r.ok) {
+                    const body = await r.json();
+                    if (body && body.ok && Array.isArray(body.data)) remote = body.data;
+                }
+            } catch (e) {
+                console.warn('审核数据读取失败，回落到静态 JSON：', e);
+            }
             try {
                 const res = await fetch('./function.json?t=' + new Date().getTime());
-                if (!res.ok) throw new Error('找不到 function.json');
-                allSkins = await res.json();
-                if (!Array.isArray(allSkins)) throw new Error('必须是数组');
-                
+                if (res.ok) {
+                    const j = await res.json();
+                    if (Array.isArray(j)) local = j;
+                }
+            } catch (e) {
+                console.warn('function.json 读取失败：', e);
+            }
+            return remote.concat(local);
+        }
+
+        async function init() {
+            try {
+                allSkins = await loadAll();
+                if (!allSkins.length) throw new Error('没有任何数据');
+
                 populateFilters(allSkins);
                 renderCards(allSkins);
                 bindFilterEvents();
