@@ -398,10 +398,16 @@ button:disabled{opacity:.45;cursor:not-allowed}
 </div>
 
 <div class="wrap" id="mainView" style="display:none">
-  <h1>地景提交审核</h1>
-  <div class="sub">提交内容只有在点「通过」之后才会写入 scenery 表并出现在地图上。</div>
+  <h1 id="pageTitle">地景提交审核</h1>
+  <div class="sub" id="pageSub">提交内容只有在点「通过」之后才会写入 scenery 表并出现在地图上。</div>
   <div class="msg" id="msg"></div>
   <div class="bar">
+    <div class="tabs" id="kinds">
+      <button data-kind="landscape" class="on">地景</button>
+      <button data-kind="skin">涂装</button>
+      <button data-kind="function">功能</button>
+      <button data-kind="sound">音效</button>
+    </div>
     <div class="tabs" id="tabs">
       <button data-st="pending" class="on">待审核</button>
       <button data-st="approved">已通过</button>
@@ -421,6 +427,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
   var KEY = 'hsl-admin-token';
   var token = sessionStorage.getItem(KEY) || '';
   var status = 'pending';
+  var kindTab = 'landscape';   // landscape | skin | function | sound
 
   var $ = function (id) { return document.getElementById(id); };
 
@@ -512,20 +519,85 @@ button:disabled{opacity:.45;cursor:not-allowed}
     }).join('');
   }
 
+  /* ---------- 飞机资源（涂装 / 功能 / 音效）卡片 ---------- */
+  var KIND_LABEL = { skin: '涂装', function: '功能', sound: '音效' };
+
+  function itemCard(it) {
+    var link = function (u) {
+      if (!u) return '<span class="muted">-</span>';
+      return '<a href="' + esc(u) + '" target="_blank" rel="noopener noreferrer">' + esc(u) + '</a>';
+    };
+    var img = function (u) {
+      if (!u) return '';
+      return '<a href="' + esc(u) + '" target="_blank" rel="noopener noreferrer">' +
+        '<img src="' + esc(u) + '" alt="" loading="lazy" ' +
+        'style="width:180px;height:110px;object-fit:cover;border-radius:8px;border:1px solid var(--line);display:block"></a>';
+    };
+    var acts = status === 'pending'
+      ? '<div class="acts">' +
+          '<button class="ok" data-act="approve" data-id="' + it.id + '">通过</button>' +
+          '<button class="no" data-act="reject" data-id="' + it.id + '">拒绝</button>' +
+        '</div>'
+      : '';
+
+    var gallery = (it.images || []).filter(function (u) { return u && u !== it.image; });
+
+    return '<div class="item">' +
+      '<div class="item-head">' +
+        '<span class="name">' + esc(it.name) + '</span>' +
+        '<span class="tag">' + esc(KIND_LABEL[it.kind] || it.kind) + '</span>' +
+        '<span class="tag ' + esc(it.status) + '">' + esc(it.status) + '</span>' +
+        '<span class="tag">#' + esc(it.id) + '</span>' +
+        '<span class="tag">' + esc(it.createdAt || '') + '</span>' +
+      '</div>' +
+      (it.image ? '<div style="margin-bottom:12px">' + img(it.image) + '</div>' : '') +
+      '<div class="grid">' +
+        '<div class="k">机型</div><div class="v">' + (esc(it.aircraft) || '<span class="muted">未填</span>') + '</div>' +
+        (it.airline ? '<div class="k">航司</div><div class="v">' + esc(it.airline) + '</div>' : '') +
+        (it.category ? '<div class="k">分类</div><div class="v">' + esc(it.category) + '</div>' : '') +
+        '<div class="k">作者</div><div class="v">' + (esc(it.author) || '<span class="muted">未填</span>') + '</div>' +
+        '<div class="k">下载链接</div><div class="v">' + link(it.link) + '</div>' +
+        '<div class="k">介绍</div><div class="v">' + (esc(it.description) || '<span class="muted">无</span>') + '</div>' +
+        (gallery.length ? '<div class="k">详情图</div><div class="v">' +
+          gallery.map(function (u) { return img(u); }).join('') +
+        '</div>' : '') +
+      '</div>' + acts +
+    '</div>';
+  }
+
+  function renderItems(data) {
+    if (!data.length) {
+      $('list').innerHTML = '<div class="empty">这个分类下没有' + (status === 'pending' ? '待审核' : status === 'approved' ? '已通过' : '已拒绝') + '的投稿</div>';
+      return;
+    }
+    $('list').innerHTML = data.map(itemCard).join('');
+  }
+
   function load() {
-    api('/api/admin/submissions?status=' + status).then(function (res) {
+    var url = kindTab === 'landscape'
+      ? '/api/admin/submissions?status=' + status
+      : '/api/admin/items?kind=' + kindTab + '&status=' + status;
+    api(url).then(function (res) {
       if (res.status === 401) { logout(true); return; }
       if (!res.body.ok) { showMsg(res.body.error || '加载失败', false); return; }
-      render(res.body.data);
+      if (kindTab === 'landscape') render(res.body.data);
+      else renderItems(res.body.data);
     }).catch(function (e) { showMsg('请求失败：' + e.message, false); });
   }
 
   function act(id, kind) {
     var btns = document.querySelectorAll('[data-id="' + id + '"]');
     for (var i = 0; i < btns.length; i++) btns[i].disabled = true;
-    api('/api/admin/submissions/' + id + '/' + kind, 'POST').then(function (res) {
+    var url = kindTab === 'landscape'
+      ? '/api/admin/submissions/' + id + '/' + kind
+      : '/api/admin/items/' + id + '/' + kind;
+    api(url, 'POST').then(function (res) {
       if (res.body.ok) {
-        showMsg(kind === 'approve' ? '已通过，已写入 scenery 表' : '已拒绝', true);
+        var msg = kind === 'approve'
+          ? (kindTab === 'landscape' ? '已通过，已写入 scenery 表' : '已通过，已写入 item_rows 表')
+          : '已拒绝';
+        if (res.body.warning) msg += '（注意：' + res.body.warning + '）';
+        showMsg(msg, true);
         load();
       } else {
         showMsg(res.body.error || '操作失败', false);
@@ -566,6 +638,24 @@ button:disabled{opacity:.45;cursor:not-allowed}
     status = b.getAttribute('data-st');
     var all = $('tabs').querySelectorAll('button');
     for (var i = 0; i < all.length; i++) all[i].classList.toggle('on', all[i] === b);
+    load();
+  });
+  $('kinds').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-kind]');
+    if (!b) return;
+    kindTab = b.getAttribute('data-kind');
+    var all = $('kinds').querySelectorAll('button');
+    for (var i = 0; i < all.length; i++) all[i].classList.toggle('on', all[i] === b);
+    // 备份按钮只对 scenery 有意义
+    $('backupBtn').style.display = kindTab === 'landscape' ? '' : 'none';
+    var title = $('pageTitle');
+    if (title) title.textContent = kindTab === 'landscape' ? '地景提交审核' : KIND_LABEL[kindTab] + '投稿审核';
+    var sub = $('pageSub');
+    if (sub) {
+      sub.textContent = kindTab === 'landscape'
+        ? '提交内容只有在点「通过」之后才会写入 scenery 表并出现在地图上。'
+        : '提交内容只有在点「通过」之后才会写入 item_rows 表并出现在' + KIND_LABEL[kindTab] + '列表里。';
+    }
     load();
   });
   $('list').addEventListener('click', function (e) {
