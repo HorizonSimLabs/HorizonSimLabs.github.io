@@ -31,6 +31,7 @@
 /* 音效页配色换成琥珀色，与页面一致 */
 body[data-hsl-kind="sound"] .hsl-up-entry:hover { border-color: #f59e0b; background: rgba(245, 158, 11, 0.18); }
 body[data-hsl-kind="function"] .hsl-up-entry:hover { border-color: #10b981; background: rgba(16, 185, 129, 0.18); }
+body[data-hsl-kind="building"] .hsl-up-entry:hover { border-color: #f59e0b; background: rgba(245, 158, 11, 0.18); }
 
 /* ---------------- 遮罩 / 弹窗 ---------------- */
 .hsl-up-mask {
@@ -284,6 +285,7 @@ body[data-hsl-kind="function"] .hsl-up-entry:hover { border-color: #10b981; back
 
 body[data-hsl-kind="sound"] .hsl-up-btn.primary { background: linear-gradient(120deg, #f59e0b, #d97706); }
 body[data-hsl-kind="function"] .hsl-up-btn.primary { background: linear-gradient(120deg, #10b981, #059669); }
+body[data-hsl-kind="building"] .hsl-up-btn.primary { background: linear-gradient(120deg, #f59e0b, #d97706); }
 
 /* ---------------- 移动端 ---------------- */
 @media (max-width: 560px) {

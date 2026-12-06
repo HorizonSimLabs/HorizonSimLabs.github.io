@@ -29,6 +29,7 @@
     skin: { title: '上传我自己的涂装', sub: '提交后进入审核队列，管理员通过后才会出现在涂装列表里。' },
     function: { title: '上传我自己的功能模组', sub: '提交后进入审核队列，管理员通过后才会出现在功能列表里。' },
     sound: { title: '上传我自己的音效', sub: '提交后进入审核队列，管理员通过后才会出现在音效列表里。' },
+    building: { title: '上传我自己的建筑', sub: '提交后进入审核队列，管理员通过后才会出现在建筑列表里。' },
   };
 
   var S = {
@@ -181,6 +182,8 @@
     if (e) e.preventDefault();
     if (S.busy) return;
 
+    var isBuilding = S.cfg.kind === 'building';
+
     var f = {
       name: ($('hsl-up-name') || {}).value || '',
       aircraft: ($('hsl-up-aircraft') || {}).value || '',
@@ -196,7 +199,7 @@
     f.description = f.description.trim();
 
     if (!f.name) { showMsg('名称是必填项', false); return; }
-    if (!f.aircraft) { showMsg('机型是必填项', false); return; }
+    if (!f.aircraft) { showMsg(isBuilding ? '国家是必填项' : '机型是必填项', false); return; }
     if (!f.author) { showMsg('作者是必填项', false); return; }
     if (!f.link) { showMsg('下载链接是必填项', false); return; }
     if (!/^https?:\/\/\S+$/i.test(f.link)) { showMsg('下载链接要以 http:// 或 https:// 开头', false); return; }
@@ -274,6 +277,14 @@
     if (catWrap) catWrap.style.display = S.cfg.kind === 'sound' ? '' : 'none';
     var galleryWrap = $('hsl-up-gallery-wrap');
     if (galleryWrap) galleryWrap.style.display = S.cfg.kind === 'skin' ? 'none' : '';
+
+    // 建筑分类只按「国家 + 作者」，机型字段改成国家
+    if (S.cfg.kind === 'building') {
+      var acLabel = document.querySelector('label[for="hsl-up-aircraft"]');
+      if (acLabel) acLabel.innerHTML = '国家<span class="req">*</span>';
+      var acInput = $('hsl-up-aircraft');
+      if (acInput) acInput.placeholder = '例如：中国 / 日本';
+    }
 
     // 顶部入口按钮
     var entry = document.getElementById(S.cfg.entryId || 'hsl-up-entry');

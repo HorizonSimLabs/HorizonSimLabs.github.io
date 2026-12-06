@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HorizonSimLabs - 建筑资源</title>
+    <link rel="icon" href="../HorizonSimLabs.png" type="image/png">
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            background: #0f172a; color: #fff; font-family: 'Segoe UI', system-ui, sans-serif;
+            min-height: 100vh; background-image: radial-gradient(circle at center, #1e293b 0%, #0f172a 100%);
+            padding: 30px 20px;
+        }
+        .header {
+            display: flex; align-items: center; justify-content: space-between;
+            max-width: 1200px; margin: 0 auto 30px auto;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1); padding-bottom: 20px;
+        }
+        h2 { font-size: 2rem; color: #e2e8f0; }
+        .back-link {
+            color: #94a3b8; text-decoration: none; font-size: 0.9rem;
+            padding: 8px 16px; border: 1px solid rgba(255,255,255,0.2); border-radius: 8px; transition: 0.3s;
+        }
+        .back-link:hover { color: #fff; background: rgba(255,255,255,0.1); }
+
+        .filter-bar {
+            max-width: 1200px; margin: 0 auto 30px auto;
+            display: flex; gap: 20px; flex-wrap: wrap;
+            background: rgba(30, 41, 59, 0.6); padding: 15px 20px; border-radius: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.05);
+        }
+        .filter-group { display: flex; flex-direction: column; gap: 8px; flex: 1; min-width: 200px; }
+        .filter-group label { font-size: 0.85rem; color: #94a3b8; font-weight: bold; }
+        .filter-group select {
+            background: #1e293b; color: #fff; border: 1px solid rgba(255,255,255,0.2);
+            border-radius: 6px; padding: 10px; font-size: 0.95rem; outline: none; cursor: pointer; transition: 0.3s;
+        }
+        .filter-group select:focus { border-color: #f59e0b; }
+
+        .skin-grid {
+            max-width: 1200px; margin: 0 auto;
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 25px;
+        }
+        .skin-card {
+            background: rgba(30, 41, 59, 0.8); border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 12px; overflow: hidden; transition: all 0.3s ease; display: flex; flex-direction: column;
+        }
+        .skin-card:hover { transform: translateY(-5px); border-color: #f59e0b; box-shadow: 0 10px 25px rgba(245, 158, 11, 0.2); }
+
+        .card-image { width: 100%; height: 160px; object-fit: cover; background: #0f172a; }
+
+        .card-content { padding: 15px; flex: 1; display: flex; flex-direction: column; }
+        .card-title { font-size: 1.1rem; font-weight: bold; color: #fff; margin-bottom: 10px; line-height: 1.4; }
+        .card-info { font-size: 0.85rem; color: #94a3b8; margin-bottom: 15px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+        .card-info span { color: #cbd5e1; font-weight: 500; }
+        .download-btn {
+            display: block; text-align: center; padding: 10px;
+            background: #f59e0b; color: #fff; text-decoration: none; border-radius: 6px; font-weight: bold; transition: background 0.3s;
+        }
+        .download-btn:hover { background: #d97706; }
+        .empty-state { grid-column: 1 / -1; text-align: center; padding: 50px; color: #94a3b8; font-size: 1.1rem; }
+    </style>
+    <link rel="stylesheet" href="../assets/hsl-uploader.css">
+</head>
+<body data-hsl-kind="building">
+    <div class="header">
+        <h2>建筑资源库</h2>
+        <a href="../building.html" class="back-link">← 返回建筑分类</a>
+    </div>
+
+    <div class="filter-bar">
+        <div class="filter-group">
+            <label>国家 (Country)</label>
+            <select id="filter-aircraft"><option value="all">全部国家</option></select>
+        </div>
+        <div class="filter-group">
+            <label>作者 (Author)</label>
+            <select id="filter-author"><option value="all">全部作者</option></select>
+        </div>
+    </div>
+
+    <div class="skin-grid" id="skin-list">
+        <div class="empty-state">正在加载建筑数据...</div>
+    </div>
+
+    <script>
+        let allSkins = [];
+
+        // 处理图片加载失败（显示灰色占位图）
+        function imgError(img) {
+            img.onerror = null;
+            img.src = 'data:image/svg+xml;charset=UTF-8,%3Csvg%20width%3D%22280%22%20height%3D%22160%22%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%3E%3Crect%20width%3D%22100%25%22%20height%3D%22100%25%22%20fill%3D%22%231e293b%22%2F%3E%3Ctext%20x%3D%2250%25%22%20y%3D%2250%25%22%20font-size%3D%2214%22%20fill%3D%22%2364748b%22%20text-anchor%3D%22middle%22%20alignment-baseline%3D%22middle%22%3E%E6%9A%82%E6%97%A0%E5%9B%BE%E7%89%87%3C%2Ftext%3E%3C%2Fsvg%3E';
+        }
+
+        // 接口地址：Worker 与页面不同域，必须写全
+        const API_BASE = window.HSL_API_BASE || 'https://scenery.horizonsimlabs.dpdns.org';
+
+        // 先读审核通过的数据（D1），再并上静态 building.json；接口挂了也能用
+        async function loadAll() {
+            let remote = [];
+            let local = [];
+            try {
+                const r = await fetch(API_BASE + '/api/items?kind=building', { cache: 'no-store' });
+                if (r.ok) {
+                    const body = await r.json();
+                    if (body && body.ok && Array.isArray(body.data)) remote = body.data;
+                }
+            } catch (e) {
+                console.warn('审核数据读取失败，回落到静态 JSON：', e);
+            }
+            try {
+                const res = await fetch('./building.json?t=' + new Date().getTime());
+                if (res.ok) {
+                    const j = await res.json();
+                    if (Array.isArray(j)) local = j;
+                }
+            } catch (e) {
+                console.warn('building.json 读取失败：', e);
+            }
+            return remote.concat(local);
+        }
+
+        async function init() {
+            try {
+                allSkins = await loadAll();
+                if (!allSkins.length) throw new Error('没有任何数据');
+
+                populateFilters(allSkins);
+                renderCards(allSkins);
+                bindFilterEvents();
+            } catch (e) {
+                console.error(e);
+                document.getElementById('skin-list').innerHTML = `<div class="empty-state" style="color:#f87171;">加载失败！请确保存在 building.json 且格式正确。</div>`;
+            }
+        }
+
+        // 提取筛选选项：建筑只按国家 + 作者
+        function populateFilters(data) {
+            const countries = [...new Set(data.map(item => item.country))].filter(Boolean);
+            const authors = [...new Set(data.map(item => item.author))].filter(Boolean);
+
+            const selCountry = document.getElementById('filter-aircraft');
+            const selAuthor = document.getElementById('filter-author');
+
+            countries.forEach(val => selCountry.innerHTML += `<option value="${val}">${val}</option>`);
+            authors.forEach(val => selAuthor.innerHTML += `<option value="${val}">${val}</option>`);
+        }
+
+        // 渲染卡片
+        function renderCards(data) {
+            const listEl = document.getElementById('skin-list');
+            if (data.length === 0) {
+                listEl.innerHTML = '<div class="empty-state">没有找到符合条件的建筑。</div>';
+                return;
+            }
+
+            let html = '';
+            data.forEach(item => {
+                const imgSrc = item.image || '';
+
+                html += `
+                    <div class="skin-card">
+                        <img src="${imgSrc}" class="card-image" onerror="imgError(this)" alt="${item.name}">
+                        <div class="card-content">
+                            <div class="card-title">${item.name || '未命名建筑'}</div>
+                            <div class="card-info">
+                                <div>国家：<span>${item.country || '未知'}</span></div>
+                                <div>作者：<span>${item.author || '未知'}</span></div>
+                            </div>
+                            ${item.link ? `<a href="${item.link}" target="_blank" class="download-btn">点击下载</a>` : `<a href="javascript:void(0)" class="download-btn" style="background:#475569;cursor:not-allowed;">暂无下载链接</a>`}
+                        </div>
+                    </div>
+                `;
+            });
+            listEl.innerHTML = html;
+        }
+
+        // 筛选逻辑
+        function bindFilterEvents() {
+            const selCountry = document.getElementById('filter-aircraft');
+            const selAuthor = document.getElementById('filter-author');
+
+            function applyFilters() {
+                const c = selCountry.value;
+                const u = selAuthor.value;
+
+                const filtered = allSkins.filter(item => {
+                    const matchCountry = (c === 'all' || item.country === c);
+                    const matchAuthor = (u === 'all' || item.author === u);
+                    return matchCountry && matchAuthor;
+                });
+                renderCards(filtered);
+            }
+
+            selCountry.addEventListener('change', applyFilters);
+            selAuthor.addEventListener('change', applyFilters);
+        }
+
+        init();
+    </script>
+
+    <!-- ============ 上传我的建筑 ============ -->
+    <div class="hsl-up-mask" id="hsl-up-mask" role="dialog" aria-modal="true" aria-labelledby="hsl-up-title">
+      <div class="hsl-up-modal">
+        <div class="hsl-up-head">
+          <h3 id="hsl-up-title">上传我自己的建筑</h3>
+          <button type="button" class="hsl-up-x" id="hsl-up-close" aria-label="关闭">×</button>
+        </div>
+        <div class="hsl-up-sub" id="hsl-up-sub">提交后进入审核队列，管理员通过后才会出现在建筑列表里。</div>
+
+        <form id="hsl-up-form" novalidate>
+          <div class="hsl-up-field">
+            <label for="hsl-up-name">建筑名称<span class="req">*</span></label>
+            <input id="hsl-up-name" name="name" maxlength="80" placeholder="例如：上海东方明珠">
+          </div>
+
+          <div class="hsl-up-row">
+            <div class="hsl-up-field grow">
+              <label for="hsl-up-aircraft">国家<span class="req">*</span></label>
+              <input id="hsl-up-aircraft" name="aircraft" maxlength="60" placeholder="例如：中国 / 日本">
+            </div>
+            <div class="hsl-up-field grow" id="hsl-up-airline-wrap" style="display:none">
+              <label for="hsl-up-airline">航司</label>
+              <input id="hsl-up-airline" name="airline" maxlength="60" placeholder="例如：中国国际航空">
+            </div>
+          </div>
+
+          <div class="hsl-up-field">
+            <label for="hsl-up-author">作者<span class="req">*</span></label>
+            <input id="hsl-up-author" name="author" maxlength="60" placeholder="你的名字或昵称">
+          </div>
+
+          <div class="hsl-up-field">
+            <label for="hsl-up-link">下载链接<span class="req">*</span></label>
+            <input id="hsl-up-link" name="link" maxlength="300" placeholder="https://...">
+          </div>
+
+          <div class="hsl-up-field">
+            <label for="hsl-up-desc">备注</label>
+            <textarea id="hsl-up-desc" name="description" maxlength="800" placeholder="游戏版本要求、安装说明等，可留空"></textarea>
+          </div>
+
+          <div class="hsl-up-field">
+            <label>封面图<span class="req">*</span></label>
+            <div class="hsl-up-drop" id="hsl-up-drop">
+              <input type="file" id="hsl-up-file" accept="image/jpeg,image/png,image/webp" hidden>
+              <div class="hsl-up-drop-inner" id="hsl-up-drop-inner">
+                <div class="hsl-up-drop-icon">🖼</div>
+                <div class="hsl-up-drop-text">点这里选图，或把图片拖进来</div>
+                <div class="hsl-up-drop-hint">仅限 JPG / PNG / WebP，≤ 5MB（超过会自动压缩）</div>
+              </div>
+              <img class="hsl-up-preview" id="hsl-up-preview" alt="封面预览" hidden>
+              <div class="hsl-up-progress" id="hsl-up-progress" hidden><div class="bar" id="hsl-up-bar"></div></div>
+            </div>
+            <div class="hsl-up-status" id="hsl-up-status"></div>
+          </div>
+
+          <div class="hsl-up-field" id="hsl-up-gallery-wrap">
+            <label>详情截图</label>
+            <div id="hsl-up-gallery-list" class="hsl-up-gallery"></div>
+            <button type="button" class="hsl-up-mini" id="hsl-up-gallery-btn">＋ 添加截图</button>
+            <input type="file" id="hsl-up-gallery" accept="image/jpeg,image/png,image/webp" multiple hidden>
+          </div>
+
+          <div class="hsl-up-msg" id="hsl-up-msg"></div>
+
+          <div class="hsl-up-actions">
+            <button type="button" class="hsl-up-btn" id="hsl-up-cancel">取消</button>
+            <button type="submit" class="hsl-up-btn primary" id="hsl-up-submit">提交审核</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <script src="../assets/hsl-upload.js"></script>
+    <script src="../assets/hsl-uploader.js"></script>
+    <script>
+      HSLUploader.init({
+        kind: 'building',
+        entryLabel: '上传我的建筑',
+        apiBase: window.HSL_API_BASE || 'https://scenery.horizonsimlabs.dpdns.org',
+        onSuccess: function () {
+          alert('提交成功，等待管理员审核。');
+        }
+      });
+    </script>
+</body>
+</html>

@@ -407,6 +407,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
       <button data-kind="skin">涂装</button>
       <button data-kind="function">功能</button>
       <button data-kind="sound">音效</button>
+      <button data-kind="building">建筑</button>
     </div>
     <div class="tabs" id="tabs">
       <button data-st="pending" class="on">待审核</button>
@@ -527,7 +528,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
   }
 
   /* ---------- 飞机资源（涂装 / 功能 / 音效）卡片 ---------- */
-  var KIND_LABEL = { skin: '涂装', function: '功能', sound: '音效' };
+  var KIND_LABEL = { skin: '涂装', function: '功能', sound: '音效', building: '建筑' };
 
   /**
    * 数据库里存的是上传那一刻拼出来的代理地址，域名有可能不对
@@ -577,7 +578,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
       '</div>' +
       (it.image ? '<div style="margin-bottom:12px">' + img(it.image) + '</div>' : '') +
       '<div class="grid">' +
-        '<div class="k">机型</div><div class="v">' + (esc(it.aircraft) || '<span class="muted">未填</span>') + '</div>' +
+        '<div class="k">' + (it.kind === 'building' ? '国家' : '机型') + '</div><div class="v">' + (esc(it.aircraft) || '<span class="muted">未填</span>') + '</div>' +
         (it.airline ? '<div class="k">航司</div><div class="v">' + esc(it.airline) + '</div>' : '') +
         (it.category ? '<div class="k">分类</div><div class="v">' + esc(it.category) + '</div>' : '') +
         '<div class="k">作者</div><div class="v">' + (esc(it.author) || '<span class="muted">未填</span>') + '</div>' +
@@ -1039,8 +1040,8 @@ async function handleImageProxy(request, url) {
  * 可选绑定：ITEM_DB（没配就用 DB）
  * ============================================================ */
 
-const ITEM_KINDS = new Set(['skin', 'function', 'sound']);
-const KIND_LABEL = { skin: '涂装', function: '功能', sound: '音效' };
+const ITEM_KINDS = new Set(['skin', 'function', 'sound', 'building']);
+const KIND_LABEL = { skin: '涂装', function: '功能', sound: '音效', building: '建筑' };
 
 const ITEM_LIMITS = {
   name: 80, aircraft: 60, airline: 60, category: 40,
@@ -1118,13 +1119,14 @@ async function handleUploadItem(request, env) {
 
   const kind = String(body.kind || '').trim();
   if (!ITEM_KINDS.has(kind)) {
-    return json({ ok: false, error: 'kind 必须是 skin / function / sound 之一' }, 400);
+    return json({ ok: false, error: 'kind 必须是 skin / function / sound / building 之一' }, 400);
   }
 
   const v = {
     kind,
     name: cleanField(body.name, ITEM_LIMITS.name, '名称', true),
-    aircraft: cleanField(body.aircraft, ITEM_LIMITS.aircraft, '机型', true),
+    // 建筑分类没有「机型」，用 aircraft 这一列存「国家」，省得再加字段
+    aircraft: cleanField(body.aircraft, ITEM_LIMITS.aircraft, kind === 'building' ? '国家' : '机型', true),
     airline: kind === 'skin' ? cleanField(body.airline, ITEM_LIMITS.airline, '航司', false) : '',
     category: kind === 'sound' ? cleanField(body.category, ITEM_LIMITS.category, '分类', false) : '',
     author: cleanField(body.author, ITEM_LIMITS.author, '作者', true),
@@ -1204,6 +1206,10 @@ function itemRowFor(kind, row) {
   }
   if (kind === 'sound') {
     return { name: row.name, aircraft: row.aircraft, category: row.category, author: row.author, image: row.image, link: row.link };
+  }
+  if (kind === 'building') {
+    // 建筑只按国家 + 作者分类；aircraft 列里存的其实是国家
+    return { name: row.name, country: row.aircraft, author: row.author, image: row.image, link: row.link, description: row.description };
   }
   return {
     name: row.name, aircraft: row.aircraft, author: row.author,
