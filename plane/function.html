@@ -236,11 +236,11 @@
             if (images && images.length > 0) {
                 images.forEach(imgName => {
                     if (!imgName || typeof imgName !== 'string') return;
-                    // 构建图片路径：function.json 里的图片相对 plane/ 目录，即 plane/image/xxx
-                    // 若写的是完整 URL 或绝对路径则直接使用
+                    // 构建图片路径：数据库里的图片已是完整地址（Worker 代理的图床链接），
+                    // 只有还写成裸文件名的老数据才拼到 ./image/ 下
                     let src = './image/' + imgName;
-                    if (imgName.startsWith('http') || imgName.startsWith('/') || imgName.startsWith('./') || imgName.startsWith('../')) {
-                        src = imgName; // 绝对路径或已指定
+                    if (/^(https?:)?\/\//.test(imgName) || imgName.startsWith('/') || imgName.startsWith('./') || imgName.startsWith('../') || imgName.startsWith('data:')) {
+                        src = imgName; // 完整 URL / 绝对路径 / 相对路径 / data URI，直接使用
                     }
                     const img = document.createElement('img');
                     img.src = src;
@@ -278,10 +278,9 @@
         // 接口地址：Worker 与页面不同域，必须写全
         const API_BASE = window.HSL_API_BASE || 'https://scenery.horizonsimlabs.dpdns.org';
 
-        // 先读审核通过的数据（D1），再并上静态 function.json；接口挂了也能用
+        // 数据只来自审核通过的 D1 记录（历史静态 function.json 已迁进数据库并删除）
         async function loadAll() {
             let remote = [];
-            let local = [];
             try {
                 const r = await fetch(API_BASE + '/api/items?kind=function', { cache: 'no-store' });
                 if (r.ok) {
@@ -289,18 +288,9 @@
                     if (body && body.ok && Array.isArray(body.data)) remote = body.data;
                 }
             } catch (e) {
-                console.warn('审核数据读取失败，回落到静态 JSON：', e);
+                console.warn('审核数据读取失败：', e);
             }
-            try {
-                const res = await fetch('./function.json?t=' + new Date().getTime());
-                if (res.ok) {
-                    const j = await res.json();
-                    if (Array.isArray(j)) local = j;
-                }
-            } catch (e) {
-                console.warn('function.json 读取失败：', e);
-            }
-            return remote.concat(local);
+            return remote;
         }
 
         async function init() {
@@ -313,7 +303,7 @@
                 bindFilterEvents();
             } catch (e) {
                 console.error(e);
-                document.getElementById('skin-list').innerHTML = `<div class="empty-state" style="color:#f87171;">加载失败！请确保存在 function.json 且格式正确。</div>`;
+                document.getElementById('skin-list').innerHTML = `<div class="empty-state" style="color:#f87171;">加载失败！请检查网络后刷新重试。</div>`;
             }
         }
 

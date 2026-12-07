@@ -90,7 +90,7 @@
       'Mahé': { zh: '马埃岛', en: 'Mahé' }
     };
 
-    // 「整个塞舌尔」= done.json 里写 塞舌尔/Seychelles 这种国家级名字
+    // 「整个塞舌尔」= 地景条目里写 塞舌尔/Seychelles 这种国家级名字
     // ★ 创作者实际交上来的是「塞舌尔群岛高清地景、地形」这种整国标题，
     //   所以国家级判定改为「包含 塞舌尔 / seychelles」的子串匹配，见 isCountryLevel()。
     const COUNTRY_LEVEL = ['塞舌尔', 'Seychelles', 'Republic of Seychelles'];
@@ -223,30 +223,16 @@
     // ==================== 地景数据：Cloudflare D1 接口 ====================
     const LANDSCAPES_API = 'https://scenery.horizonsimlabs.dpdns.org/api/landscapes';
 
-    async function landscapeSource(res) {
-      if (res && res.data && Array.isArray(res.data)) return res;
-      if (res && typeof res.raw === 'string') return res.raw;
-      if (res && typeof res.text === 'function') return await res.text();
-      return res;
-    }
-
     async function fetchLandscapes() {
-      try {
-        const res = await fetch(LANDSCAPES_API + (LANDSCAPES_API.indexOf('?') < 0 ? '?t=' : '&t=') + Date.now());
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const data = await res.json();
-        if (!data || data.ok === false || !Array.isArray(data.data)) throw new Error('接口返回格式不正确');
-        console.info('[地景数据] 来自 D1 接口：' + data.data.length + ' 条');
-        return data;
-      } catch (e) {
-        console.warn('D1 接口不可用，回落到 ../done.json', e);
-        const res = await fetch('../done.json?t=' + Date.now());
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        return { ok: true, count: -1, data: null, raw: await res.text() };
-      }
+      const res = await fetch(LANDSCAPES_API + (LANDSCAPES_API.indexOf('?') < 0 ? '?t=' : '&t=') + Date.now());
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      if (!data || data.ok === false || !Array.isArray(data.data)) throw new Error('接口返回格式不正确');
+      console.info('[地景数据] 来自 D1 接口：' + data.data.length + ' 条');
+      return data;
     }
 
-    // ==================== done.json 解析（按行，注音备注里含英文逗号也不会被切坏） ====================
+    // ==================== 地景数据解析（按行，注音备注里含英文逗号也不会被切坏） ====================
     function parseDoneJson(rawText) {
       const result = [];
       if (!rawText) return result;
@@ -300,9 +286,9 @@
       try {
         const doneRes = await fetchLandscapes();
         if (doneRes.ok) {
-          allParsedData = parseDoneJson(await landscapeSource(doneRes));
+          allParsedData = parseDoneJson(doneRes);
         }
-      } catch (e) { console.error("读取 done.json 失败", e); }
+      } catch (e) { console.error("读取地景数据失败", e); }
     }
 
     const SEYCHELLES_GEOJSON_URLS = [

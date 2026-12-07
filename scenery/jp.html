@@ -306,38 +306,24 @@
 
 
     // ==================== 地景数据：Cloudflare D1 接口 ====================
-    // 数据源已从静态文件 done.json 换成 D1（Cloudflare Worker + D1 scenery 表）。
+    // 数据源：D1（Cloudflare Worker + D1 scenery 表），静态文件已全部迁走。
     // 接口返回 { ok: true, count, data: [{ rawProvince, author, freeLink, freeLevel, paidLink, paidLevel, remark }] }
-    // 出错时自动回落到站点根目录的 done.json，保证页面不会白板。
+    // 这里只有接口一个数据源，所有历史数据都已经在 D1 里。
     const LANDSCAPES_API = 'https://scenery.horizonsimlabs.dpdns.org/api/landscapes';
 
-    // 接口成功 → 返回对象；回落 done.json → 返回原始文本（parseDoneJson 两种都认）
-    async function landscapeSource(res) {
-      if (res && res.data && Array.isArray(res.data)) return res;
-      if (res && typeof res.raw === 'string') return res.raw;
-      if (res && typeof res.text === 'function') return await res.text();
-      return res;
-    }
 
     async function fetchLandscapes() {
-      try {
-        const res = await fetch(LANDSCAPES_API + (LANDSCAPES_API.indexOf('?') < 0 ? '?t=' : '&t=') + Date.now());
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const data = await res.json();
-        if (!data || data.ok === false || !Array.isArray(data.data)) throw new Error('接口返回格式不正确');
-        console.info('[地景数据] 来自 D1 接口：' + data.data.length + ' 条');
-        return data;
-      } catch (e) {
-        console.warn('D1 接口不可用，回落到 ../done.json', e);
-        const res = await fetch('../done.json?t=' + Date.now());
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        return { ok: true, count: -1, data: null, raw: await res.text() };
-      }
+      const res = await fetch(LANDSCAPES_API + (LANDSCAPES_API.indexOf('?') < 0 ? '?t=' : '&t=') + Date.now());
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      if (!data || data.ok === false || !Array.isArray(data.data)) throw new Error('接口返回格式不正确');
+      console.info('[地景数据] 来自 D1 接口：' + data.data.length + ' 条');
+      return data;
     }
 
-    // ==================== done.json 解析 ====================
+    // ==================== 地景数据解析 ====================
     // ★ 必须按「行」解析。
-    //   done.json 里很多备注带英文逗号，例如
+    //   地景条目里很多备注带英文逗号，例如
     //     "...;属华东插件，AF4/AFG|Belongs to the East China plugin,both for AF4 and AFG"
     //   如果用 split(',') 切，这一条会被切成两段，正则再去掉引号和换行后，
     //   相邻两行就会粘在一起，产生不存在的"城市"、并截断备注。
@@ -401,9 +387,9 @@
         const doneRes = await fetchLandscapes();
         if (doneRes.ok) {
           // ★ 按行解析，避免备注里的英文逗号把条目切断
-          allParsedData = parseDoneJson(await landscapeSource(doneRes));
+          allParsedData = parseDoneJson(doneRes);
         }
-      } catch (e) { console.error("读取 done.json 失败", e); }
+      } catch (e) { console.error("读取地景数据失败", e); }
     }
 
     async function renderMap() {

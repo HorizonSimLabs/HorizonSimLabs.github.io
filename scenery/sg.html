@@ -98,7 +98,7 @@
       'South West Community Development Council': { zh: '西南区', en: 'South West' }
     };
 
-    // 新加坡城市/地标 → 所属 CDC 区（需求里说 done.json 会写「新加坡」，
+    // 新加坡城市/地标 → 所属 CDC 区（需求里说地景条目会写「新加坡」，
     // 所以这里主要是给写了具体地点时用的）
     const sgAlias = {
       // 注意：「新加坡 / Singapore」属于整国名字，放在 COUNTRY_LEVEL 里单独处理，
@@ -120,7 +120,7 @@
       '西南区': 'South West Community Development Council', 'South West': 'South West Community Development Council'
     };
 
-    // 「整个新加坡」= done.json 里写 新加坡/Singapore 这种国家级名字
+    // 「整个新加坡」= 地景条目里写 新加坡/Singapore 这种国家级名字
     const COUNTRY_LEVEL = ['新加坡', 'Singapore', 'Republic of Singapore'];
 
     function stripSuffix(name) {
@@ -146,7 +146,7 @@
       return null;
     }
 
-    // 把 done.json 的名字统一成底图主键
+    // 把地景条目的名字统一成底图主键
     function cleanSgName(name) {
       if (!name) return '';
       const raw = String(name || '').trim();
@@ -236,38 +236,24 @@
 
 
     // ==================== 地景数据：Cloudflare D1 接口 ====================
-    // 数据源已从静态文件 done.json 换成 D1（Cloudflare Worker + D1 scenery 表）。
+    // 数据源：D1（Cloudflare Worker + D1 scenery 表），静态文件已全部迁走。
     // 接口返回 { ok: true, count, data: [{ rawProvince, author, freeLink, freeLevel, paidLink, paidLevel, remark }] }
-    // 出错时自动回落到站点根目录的 done.json，保证页面不会白板。
+    // 这里只有接口一个数据源，所有历史数据都已经在 D1 里。
     const LANDSCAPES_API = 'https://scenery.horizonsimlabs.dpdns.org/api/landscapes';
 
-    // 接口成功 → 返回对象；回落 done.json → 返回原始文本（parseDoneJson 两种都认）
-    async function landscapeSource(res) {
-      if (res && res.data && Array.isArray(res.data)) return res;
-      if (res && typeof res.raw === 'string') return res.raw;
-      if (res && typeof res.text === 'function') return await res.text();
-      return res;
-    }
 
     async function fetchLandscapes() {
-      try {
-        const res = await fetch(LANDSCAPES_API + (LANDSCAPES_API.indexOf('?') < 0 ? '?t=' : '&t=') + Date.now());
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const data = await res.json();
-        if (!data || data.ok === false || !Array.isArray(data.data)) throw new Error('接口返回格式不正确');
-        console.info('[地景数据] 来自 D1 接口：' + data.data.length + ' 条');
-        return data;
-      } catch (e) {
-        console.warn('D1 接口不可用，回落到 ../done.json', e);
-        const res = await fetch('../done.json?t=' + Date.now());
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        return { ok: true, count: -1, data: null, raw: await res.text() };
-      }
+      const res = await fetch(LANDSCAPES_API + (LANDSCAPES_API.indexOf('?') < 0 ? '?t=' : '&t=') + Date.now());
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      if (!data || data.ok === false || !Array.isArray(data.data)) throw new Error('接口返回格式不正确');
+      console.info('[地景数据] 来自 D1 接口：' + data.data.length + ' 条');
+      return data;
     }
 
-    // ==================== done.json 解析 ====================
+    // ==================== 地景数据解析 ====================
     // ★ 关键：必须按「行」解析。
-    //   done.json 里很多备注带英文逗号，例如
+    //   地景条目里很多备注带英文逗号，例如
     //     "...;属华东插件，AF4/AFG|Belongs to the East China plugin,both for AF4 and AFG"
     //   如果用 split(',') 切，这一条会被切成 "…the East China plugin" 和 "both for AF4 and AFG" 两条，
     //   而两边都没有引号包裹，正则再去引号时就会把相邻两行粘在一起 —— 于是新加坡页会混进中国的地景数据。
@@ -330,9 +316,9 @@
       try {
         const doneRes = await fetchLandscapes();
         if (doneRes.ok) {
-          allParsedData = parseDoneJson(await landscapeSource(doneRes));
+          allParsedData = parseDoneJson(doneRes);
         }
-      } catch (e) { console.error("读取 done.json 失败", e); }
+      } catch (e) { console.error("读取地景数据失败", e); }
     }
 
     const SINGAPORE_GEOJSON_URLS = [

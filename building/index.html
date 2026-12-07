@@ -96,10 +96,9 @@
         // 接口地址：Worker 与页面不同域，必须写全
         const API_BASE = window.HSL_API_BASE || 'https://scenery.horizonsimlabs.dpdns.org';
 
-        // 先读审核通过的数据（D1），再并上静态 building.json；接口挂了也能用
+        // 数据只来自审核通过的 D1 记录（历史静态 building.json 已迁进数据库并删除）
         async function loadAll() {
             let remote = [];
-            let local = [];
             try {
                 const r = await fetch(API_BASE + '/api/items?kind=building', { cache: 'no-store' });
                 if (r.ok) {
@@ -107,18 +106,9 @@
                     if (body && body.ok && Array.isArray(body.data)) remote = body.data;
                 }
             } catch (e) {
-                console.warn('审核数据读取失败，回落到静态 JSON：', e);
+                console.warn('审核数据读取失败：', e);
             }
-            try {
-                const res = await fetch('./building.json?t=' + new Date().getTime());
-                if (res.ok) {
-                    const j = await res.json();
-                    if (Array.isArray(j)) local = j;
-                }
-            } catch (e) {
-                console.warn('building.json 读取失败：', e);
-            }
-            return remote.concat(local);
+            return remote;
         }
 
         async function init() {
@@ -131,7 +121,7 @@
                 bindFilterEvents();
             } catch (e) {
                 console.error(e);
-                document.getElementById('skin-list').innerHTML = `<div class="empty-state" style="color:#f87171;">加载失败！请确保存在 building.json 且格式正确。</div>`;
+                document.getElementById('skin-list').innerHTML = `<div class="empty-state" style="color:#f87171;">加载失败！请检查网络后刷新重试。</div>`;
             }
         }
 

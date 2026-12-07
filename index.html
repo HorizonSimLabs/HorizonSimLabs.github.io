@@ -56,6 +56,15 @@
             box-shadow: 0 10px 25px rgba(59, 130, 246, 0.4);
         }
 
+        /* ============ 全站搜索 ============ */
+        .search-wrap {
+            width: 100%;
+            max-width: 640px;
+            margin: 0 auto 34px;
+            position: relative;
+            z-index: 60;
+        }
+
         /* ★ 左上角：上传地景插件 */
         .upload-entry {
             position: fixed;
@@ -268,6 +277,7 @@
             }
             .upload-entry { top: 14px; left: 14px; padding: 9px 14px; font-size: 0.85rem; }
             h1 { font-size: 2.2rem; margin-bottom: 2rem; }
+            .search-wrap { margin-bottom: 24px; max-width: 100%; }
             body { justify-content: flex-start; padding-top: 84px; }
             .modal-mask { padding: 16px 12px; align-items: flex-start; }
             .modal { padding: 20px 18px; }
@@ -344,6 +354,9 @@
         </div>
     </div>
 
+    <!-- 全站搜索 -->
+    <div class="search-wrap" id="hsl-search-here"></div>
+
     <h1>HorizonSimLabs 欢迎您</h1>
     <div class="btn-group">
         <a href="./scenery.html" class="btn">地景</a>
@@ -387,6 +400,12 @@
 
         // 页面加载时执行
         loadNotices();
+    </script>
+
+    <!-- 全站搜索：地景 / 涂装 / 功能 / 音效 / 建筑 -->
+    <script src="./assets/hsl-search.js"></script>
+    <script>
+        HSLSearch.mount('#hsl-search-here');
     </script>
 
     <script>

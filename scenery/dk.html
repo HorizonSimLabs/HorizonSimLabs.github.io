@@ -196,7 +196,7 @@
       'Billund': { zh: '比隆' }
     };
 
-    // done.json 里可能写的是中文 / 英语 / 丹麦语，这里统一映射到「底图市镇名」
+    // 地景条目里可能写的是中文 / 英语 / 丹麦语，这里统一映射到「底图市镇名」
     const dkAlias = {
       // 首都圈市镇
       '哥本哈根': 'Copenhagen Municipality', 'Copenhagen': 'Copenhagen Municipality', 'København': 'Copenhagen Municipality',
@@ -221,7 +221,7 @@
       '罗斯基勒': 'Roskilde Municipality', 'Roskilde': 'Roskilde Municipality'
     };
 
-    // 粗略经纬度（用于兜底：当 done.json 写的地方底图里没有时，找最近的市镇点亮）
+    // 粗略经纬度（用于兜底：当地景条目写的地方底图里没有时，找最近的市镇点亮）
     const dkCityCoord = {
       '比隆': [8.90, 55.73], 'Billund': [8.90, 55.73],
       '哥本哈根': [12.57, 55.68], 'Copenhagen': [12.57, 55.68],
@@ -257,7 +257,7 @@
       return null;
     }
 
-    // 把底图名 / done.json 名统一成可比较的键（严格匹配，避免"丹麦"把全部市镇都点亮）
+    // 把底图名 / 地景条目名统一成可比较的键（严格匹配，避免"丹麦"把全部市镇都点亮）
     function cleanDkName(name) {
       if (!name) return '';
       const raw = String(name).trim();
@@ -346,7 +346,7 @@
       });
     }
 
-    // 当 done.json 里写的地方底图没有时：找经纬度上最近的市镇
+    // 当地景条目里写的地方底图没有时：找经纬度上最近的市镇
     function nearestMunicipality(cityName) {
       const coord = dkCityCoord[cityName];
       if (!coord) return null;
@@ -360,7 +360,7 @@
       return best;
     }
 
-    // 判定某条 done.json 数据应该落在底图的哪一块
+    // 判定某条地景数据应该落在底图的哪一块
     function resolveDkTarget(rawProvince) {
       const mapped = dkAlias[rawProvince] || (findDictKey(rawProvince) || '');
       // 1) 映射到的市镇确实在底图里
@@ -478,38 +478,24 @@
 
 
     // ==================== 地景数据：Cloudflare D1 接口 ====================
-    // 数据源已从静态文件 done.json 换成 D1（Cloudflare Worker + D1 scenery 表）。
+    // 数据源：D1（Cloudflare Worker + D1 scenery 表），静态文件已全部迁走。
     // 接口返回 { ok: true, count, data: [{ rawProvince, author, freeLink, freeLevel, paidLink, paidLevel, remark }] }
-    // 出错时自动回落到站点根目录的 done.json，保证页面不会白板。
+    // 这里只有接口一个数据源，所有历史数据都已经在 D1 里。
     const LANDSCAPES_API = 'https://scenery.horizonsimlabs.dpdns.org/api/landscapes';
 
-    // 接口成功 → 返回对象；回落 done.json → 返回原始文本（parseDoneJson 两种都认）
-    async function landscapeSource(res) {
-      if (res && res.data && Array.isArray(res.data)) return res;
-      if (res && typeof res.raw === 'string') return res.raw;
-      if (res && typeof res.text === 'function') return await res.text();
-      return res;
-    }
 
     async function fetchLandscapes() {
-      try {
-        const res = await fetch(LANDSCAPES_API + (LANDSCAPES_API.indexOf('?') < 0 ? '?t=' : '&t=') + Date.now());
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const data = await res.json();
-        if (!data || data.ok === false || !Array.isArray(data.data)) throw new Error('接口返回格式不正确');
-        console.info('[地景数据] 来自 D1 接口：' + data.data.length + ' 条');
-        return data;
-      } catch (e) {
-        console.warn('D1 接口不可用，回落到 ../done.json', e);
-        const res = await fetch('../done.json?t=' + Date.now());
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        return { ok: true, count: -1, data: null, raw: await res.text() };
-      }
+      const res = await fetch(LANDSCAPES_API + (LANDSCAPES_API.indexOf('?') < 0 ? '?t=' : '&t=') + Date.now());
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      if (!data || data.ok === false || !Array.isArray(data.data)) throw new Error('接口返回格式不正确');
+      console.info('[地景数据] 来自 D1 接口：' + data.data.length + ' 条');
+      return data;
     }
 
-    // ==================== done.json 解析 ====================
+    // ==================== 地景数据解析 ====================
     // ★ 必须按「行」解析。
-    //   done.json 里很多备注带英文逗号，例如
+    //   地景条目里很多备注带英文逗号，例如
     //     "...;属华东插件，AF4/AFG|Belongs to the East China plugin,both for AF4 and AFG"
     //   如果用 split(',') 切，这一条会被切成两段，正则再去掉引号和换行后，
     //   相邻两行就会粘在一起，产生不存在的"城市"、并截断备注。
@@ -573,7 +559,7 @@
         const doneRes = await fetchLandscapes();
         if (doneRes.ok) {
           // ★ 按行解析，避免备注里的英文逗号把条目切断
-          const entries = parseDoneJson(await landscapeSource(doneRes));
+          const entries = parseDoneJson(doneRes);
           entries.forEach(entry => {
             allParsedData.push({
               rawProvince: entry.rawProvince,
@@ -584,7 +570,7 @@
             });
           });
         }
-      } catch (e) { console.error("读取 done.json 失败", e); }
+      } catch (e) { console.error("读取地景数据失败", e); }
     }
 
     // 丹麦的市镇级行政区划
@@ -617,7 +603,7 @@
         // 「丹麦」这种国家级条目：不落到具体市镇，避免全部点亮
         const isCountryLevel = (n) => n === '丹麦' || n === 'Denmark' || n === 'Danmark';
 
-        // ★ 关键：每条 done.json 数据先解析出「该落在底图哪一块」
+        // ★ 关键：每条地景数据先解析出「该落在底图哪一块」
         //   写「比隆」→ 解析到比隆所在的市镇；底图里没有就按经纬度找最近的市镇
         //   这样 hover 上显示的是比隆的详细信息，而不是某个无关市镇的名字
         const itemTarget = new Map();
