@@ -35,38 +35,36 @@
     
     @media (max-width: 768px) { #my-tooltip { font-size: 13px; padding: 10px 14px; } }
   
-    /* ===== 悬停信息卡片（自带样式，不依赖 assets/scenery.css） ===== */
+    /* ===== 悬停信息卡片：与 scenery.html 的悬停气泡同一套观感 ===== */
     #my-tooltip {
-      position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 99999; display: none;
-      width: min(360px, calc(100vw - 32px)); max-height: min(72vh, 560px);
-      overflow-y: auto; overscroll-behavior: contain;
-      padding: 14px 16px; box-sizing: border-box;
-      background: #ffffff; color: #1b2436;
-      border: 1px solid #cfd8e6; border-radius: 14px;
-      box-shadow: 0 12px 32px rgba(15, 23, 42, .18);
-      font-size: 14px; line-height: 1.7; white-space: normal; text-align: left;
+      position: fixed; left: 0; top: 0; z-index: 99999; display: none;
+      width: max-content; max-width: min(320px, calc(100vw - 24px));
+      max-height: min(70vh, 520px); overflow-y: auto; overscroll-behavior: contain;
+      padding: 6px 10px; box-sizing: border-box;
+      background: rgba(255, 255, 255, .96); color: #333;
+      border: 1px solid #e0e0e0; border-radius: 4px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, .14);
+      font-size: 13px; line-height: 1.5; white-space: normal; text-align: left;
+      touch-action: pan-y;
     }
-    #my-tooltip .tip-title { font-weight: 700; font-size: 15px; color: #101a2c; margin-bottom: 6px; }
-    #my-tooltip .tip-sub { font-size: 12px; color: #7a8699; margin-bottom: 6px; }
-    #my-tooltip .tip-plain { color: #101a2c; }
-    #my-tooltip .tip-row { color: #3d4a60; }
-    #my-tooltip .tip-row .lv { color: #7a8699; }
-    #my-tooltip .tip-row--indent { padding-left: 10px; }
-    #my-tooltip .tip-none { color: #7a8699; }
-    #my-tooltip .tip-remark { color: #3d4a60; margin-top: 6px; }
+    #my-tooltip .tip-title { font-weight: bold; font-size: 13px; color: #333; margin-bottom: 2px; }
+    #my-tooltip .tip-sub { font-size: 12px; color: #999; margin-bottom: 2px; }
+    #my-tooltip .tip-plain { color: #333; }
+    #my-tooltip .tip-row { color: #333; }
+    #my-tooltip .tip-row .lv { color: #888; margin-right: 4px; }
+    #my-tooltip .tip-row--indent { padding-left: 8px; }
+    #my-tooltip .tip-none { color: #aaa; }
+    #my-tooltip .tip-remark { color: #666; margin-top: 2px; }
     #my-tooltip .tip-hr,
-    #my-tooltip hr { border: none; border-top: 1px dashed #dbe3ee; margin: 10px 0; }
+    #my-tooltip hr { border: none; border-top: 1px dashed #e0e0e0; margin: 5px 0; }
     #my-tooltip .tip-index {
-      display: inline-block; margin-bottom: 4px; padding: 1px 7px; border-radius: 999px;
-      background: #eaf1ff; color: #2f6bd8; font-size: 12px;
+      display: inline-block; margin-bottom: 2px; padding: 0 6px; border-radius: 3px;
+      background: #eef4ff; color: #1890ff; font-size: 11px;
     }
-    #my-tooltip .tip-item--sep { margin-top: 10px; padding-top: 10px; border-top: 1px dashed #dbe3ee; }
-    #my-tooltip .tip-sec--sep { margin-top: 10px; padding-top: 10px; border-top: 1px dashed #dbe3ee; }
-    #my-tooltip .my-link {
-      display: inline-block; margin-left: 6px; padding: 1px 9px; border-radius: 999px;
-      background: #2f6bd8; color: #ffffff; font-size: 13px; text-decoration: none;
-    }
-    #my-tooltip .my-link:hover { background: #2458b8; text-decoration: none; }
+    #my-tooltip .tip-item--sep { margin-top: 5px; padding-top: 5px; border-top: 1px dashed #e0e0e0; }
+    #my-tooltip .tip-sec--sep { margin-top: 5px; padding-top: 5px; border-top: 1px dashed #e0e0e0; }
+    #my-tooltip .my-link { color: #1890ff; text-decoration: none; font-weight: bold; }
+    #my-tooltip .my-link:hover { text-decoration: underline; }
   </style>
 </head>
 <body>
