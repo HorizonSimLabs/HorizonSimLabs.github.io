@@ -328,8 +328,100 @@ export async function sendMail(env, db, { to, toName, template, payload, subject
   }
 
   const messageId = (raw && (raw.messageId || (raw.messageIds && raw.messageIds[0]))) || '';
+  // 注意：Brevo 这里是**异步投递**。接口返回 201 只代表「已收下」，
+  // 发件人没验证这种情况它照样先收，过几秒才在事件日志里标成 blocked / 拒绝。
+  // 所以 outbox 记 sent 不等于送到了，真正的失败要看后台 Events。
   await logEmail(db, { ...base, status: 'sent', providerId: String(messageId) });
   return { ok: true, id: String(messageId) };
+}
+
+/* ============================================================
+ * 发件人 / 域名验证体检
+ * ------------------------------------------------------------
+ * Brevo 的「发件人被拒」是**异步**的，接口先返回 201，几秒后才在事件里标失败。
+ * 于是用户看到的现象是「注册成功、邮件说发出去了、但收件箱里没有」，
+ * 代码这边还记着 sent —— 非常难查。
+ *
+ * 这里直接问 Brevo 两个接口，把真实情况摊开：
+ *   GET /v3/senders          已激活的发件人
+ *   GET /v3/senders/domains  已认证的域名
+ * 用 /api/auth/mail-check 就能看到，不用去 Brevo 后台翻。
+ * ============================================================ */
+
+async function brevoGet(env, path) {
+  const res = await fetch('https://api.brevo.com/v3' + path, {
+    method: 'GET',
+    headers: { 'api-key': env.BREVO_API_KEY, Accept: 'application/json' },
+  });
+  let body = null;
+  try { body = await res.json(); } catch (e) { body = null; }
+  return { status: res.status, ok: res.ok, body };
+}
+
+/**
+ * @returns {Promise<{ok:boolean, from:string, senderVerified:boolean, domainVerified:boolean,
+ *                    senders:Array, domains:Array, hint:string}>}
+ */
+export async function checkSender(env) {
+  const from = parseAddress(env.MAIL_FROM || DEFAULT_FROM);
+  const result = {
+    ok: false,
+    from: from.email,
+    senderVerified: false,
+    domainVerified: false,
+    senders: [],
+    domains: [],
+    hint: '',
+  };
+
+  if (!mailConfigured(env)) {
+    result.hint = '没有配置 BREVO_API_KEY';
+    return result;
+  }
+
+  const [senders, domains] = await Promise.all([
+    brevoGet(env, '/senders').catch(() => null),
+    brevoGet(env, '/senders/domains').catch(() => null),
+  ]);
+
+  const domain = from.email.split('@')[1] || '';
+
+  if (senders && senders.ok && senders.body) {
+    const list = senders.body.senders || senders.body || [];
+    result.senders = (Array.isArray(list) ? list : []).map((s) => ({
+      email: s.email || '',
+      active: !!s.active,
+    }));
+    result.senderVerified = result.senders.some(
+      (s) => s.email.toLowerCase() === from.email.toLowerCase() && s.active
+    );
+  }
+
+  if (domains && domains.ok && domains.body) {
+    const list = domains.body.domains || [];
+    result.domains = (Array.isArray(list) ? list : []).map((d) => ({
+      domain: d.domain_name || d.domain || '',
+      verified: !!(d.verified ?? d.is_verified ?? d.authenticated),
+    }));
+    result.domainVerified = result.domains.some(
+      (d) => d.domain.toLowerCase() === domain.toLowerCase() && d.verified
+    );
+  }
+
+  result.ok = result.senderVerified || result.domainVerified;
+
+  if (!result.ok) {
+    result.hint =
+      `发件地址 ${from.email} 还没有在 Brevo 验证。` +
+      `两种办法：① 到 Brevo 后台 Senders & IPs → Senders 验证这个邮箱（会发确认邮件）；` +
+      `② 到 Senders & IPs → Domains 验证 ${domain}（要加 SPF/DKIM 到 DNS，通过后可以发任意 @${domain} 地址）。`;
+  } else if (!result.domainVerified) {
+    result.hint = `发件地址已作为单个 Sender 验证，但域名 ${domain} 还没认证，SPF/DKIM 不完整，容易进垃圾箱。`;
+  } else {
+    result.hint = `域名 ${domain} 已认证，可以正常发信。`;
+  }
+
+  return result;
 }
 
 /**

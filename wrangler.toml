@@ -25,8 +25,13 @@ AUTH_REQUIRE_VERIFY = "1"
 UPLOAD_REQUIRE_LOGIN = "1"
 # 邮件里链接用的站点地址
 PUBLIC_BASE_URL = "https://horizonsimlabs.dpdns.org"
-# 发件人（域名要先在 Brevo 后台认证）
-MAIL_FROM = "HorizonSimLabs <no-reply@horizonsimlabs.dpdns.org>"
+# 发件人。
+# 必须在 Brevo 后台（Senders & IPs → Senders）是「已验证」状态，
+# 且这里的邮箱要和那边**完全一致**，否则 Brevo 会异步拒绝：
+#   "发送被拒绝，因为您 xxx 的发件人无效。验证您的发送者或验证您的域名"
+# 注意：接口仍会先返回 201，几秒后才在 Events 里标失败，所以线上表现是
+# 「提示发送成功但收不到信」。用 /api/auth/mail-check 可以查真实状态。
+MAIL_FROM = "HorizonSimLabs <ksygslp@outlook.com>"
 
 # ★ 跑免费版 Worker（10ms CPU）时改成 "1"：
 #   密码哈希从 10 万次降到 3 万次，登录请求的 CPU 从约 37ms 降到约 12ms。

@@ -43,7 +43,7 @@ import {
   findEmailToken,
   consumeEmailToken,
 } from './lib/db.js';
-import { mailConfigured, publicBase, sendTemplateMail } from './lib/mail.js';
+import { mailConfigured, publicBase, sendTemplateMail, checkSender } from './lib/mail.js';
 
 /* ============================================================
  * 常量 & 小工具
@@ -440,8 +440,39 @@ async function handleMe(request, env) {
 }
 
 /* ============================================================
- * 个人资料
+ * 头像地址校验
  * ============================================================ */
+
+/** 头像一律走图片上传（ImgBB + 本站反代），只接受这几种形式 */
+function checkAvatarUrl(raw, request) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+
+  // 1) 本站反代地址：/api/image-proxy?url=<百度编码过的 i.ibb.co 直链>
+  const proxyPath = '/api/image-proxy?url=';
+  const at = s.indexOf(proxyPath);
+  if (at >= 0) {
+    const encoded = s.slice(at + proxyPath.length);
+    let direct = '';
+    try { direct = decodeURIComponent(encoded); } catch (e) { direct = ''; }
+    // 必须是 i.ibb.co 的 https 直链，反代那边也只放行这个域名
+    if (!/^https:\/\/i\.ibb\.co\//i.test(direct)) {
+      throw new HttpError(400, '头像地址里的图片链接不合法（只支持本站上传的图片）');
+    }
+    // 统一重写成当前 Worker 主机，避免存的是别的域名
+    return '/api/image-proxy?url=' + encodeURIComponent(direct);
+  }
+
+  // 2) 站内相对路径（历史数据 / 手工填的 ./xxx.png）
+  if (/^\.{0,2}\/[^\s:]+$/i.test(s)) return s;
+
+  // 3) 裸的 i.ibb.co 直链：转成反代地址，别让浏览器直连（国内会被墙）
+  if (/^https:\/\/i\.ibb\.co\/[^\s]+$/i.test(s)) {
+    return '/api/image-proxy?url=' + encodeURIComponent(s);
+  }
+
+  throw new HttpError(400, '头像地址不合法：请用「上传头像」按钮上传，不要贴外部链接');
+}
 
 async function handleUpdateProfile(request, env) {
   const ip = getIp(request);
@@ -461,9 +492,7 @@ async function handleUpdateProfile(request, env) {
   let nextAvatar = user.avatar_url || '';
   if (body.avatarUrl !== undefined) {
     nextAvatar = cleanStr(body.avatarUrl, 500, '头像地址');
-    if (nextAvatar && !/^(https:\/\/|\/api\/image-proxy\?|\.\.?\/)/i.test(nextAvatar)) {
-      throw new HttpError(400, '头像地址不合法');
-    }
+    if (nextAvatar) nextAvatar = checkAvatarUrl(nextAvatar, request);
   }
 
   const authorChanged = nextAuthor !== user.author_name;
@@ -925,6 +954,13 @@ export async function handleAuthRoutes(request, env, url, path, method) {
       signedIn: !!s,
       user: s ? s.user : null,
     });
+  }
+
+  /* ---- 发件人验证体检（配 Brevo 时最容易踩的坑） ---- */
+  if (path === '/api/auth/mail-check' && method === 'GET') {
+    await requireAuthAdmin(request, env);
+    const r = await checkSender(env);
+    return json({ ok: true, ...r });
   }
 
   /* ---- 管理员：用户管理 ---- */

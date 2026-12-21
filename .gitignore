@@ -20,3 +20,7 @@ dist/
 .idea/
 .DS_Store
 Thumbs.db
+
+# 数据库备份（含密码哈希，绝对不要提交）
+backup-*.json
+*.sql.bak

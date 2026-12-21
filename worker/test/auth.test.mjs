@@ -623,6 +623,76 @@ console.log('\n[19] 共用库里已经有别人的 users / sessions 表时不受
 }
 
 /* ============================================================ */
+
+console.log('\n[20] 头像上传的地址校验');
+{
+  const me = await call('/api/auth/me', { headers: authHeader(userToken) });
+  ok(me.body.user, '当前有登录用户');
+
+  // 1) 本站反代地址：接受，原样保存
+  const direct = 'https://i.ibb.co/abc123/avatar.png';
+  const proxy = '/api/image-proxy?url=' + encodeURIComponent(direct);
+  const ok1 = await call('/api/auth/profile', {
+    method: 'PATCH',
+    headers: authHeader(userToken),
+    body: { avatarUrl: proxy },
+  });
+  eq(ok1.status, 200, '接受本站反代地址');
+  eq(ok1.body.user.avatarUrl, proxy, '反代地址原样保存');
+
+  // 2) 裸的 i.ibb.co 直链：自动转成反代地址（不让浏览器直连）
+  const ok2 = await call('/api/auth/profile', {
+    method: 'PATCH',
+    headers: authHeader(userToken),
+    body: { avatarUrl: direct },
+  });
+  eq(ok2.status, 200, '接受 i.ibb.co 直链');
+  ok(String(ok2.body.user.avatarUrl).indexOf('/api/image-proxy?url=') === 0, '直链被转成反代地址');
+
+  // 3) 别人家的外链：拒绝（防止塞追踪像素 / 盗用图片）
+  const bad1 = await call('/api/auth/profile', {
+    method: 'PATCH',
+    headers: authHeader(userToken),
+    body: { avatarUrl: 'https://evil.example.com/track.gif' },
+  });
+  eq(bad1.status, 400, '拒绝任意外部 https 链接');
+
+  // 4) 假装是反代、实际指向别的域名：拒绝
+  const fake = '/api/image-proxy?url=' + encodeURIComponent('https://evil.example.com/x.png');
+  const bad2 = await call('/api/auth/profile', {
+    method: 'PATCH',
+    headers: authHeader(userToken),
+    body: { avatarUrl: fake },
+  });
+  eq(bad2.status, 400, '拒绝反代参数里塞非 i.ibb.co 域名');
+
+  // 5) 站内相对路径：接受（兼容历史数据）
+  const ok3 = await call('/api/auth/profile', {
+    method: 'PATCH',
+    headers: authHeader(userToken),
+    body: { avatarUrl: './image/avatar.png' },
+  });
+  eq(ok3.status, 200, '接受站内相对路径');
+
+  // 6) 移除头像
+  const clear = await call('/api/auth/profile', {
+    method: 'PATCH',
+    headers: authHeader(userToken),
+    body: { avatarUrl: '' },
+  });
+  eq(clear.status, 200, '可以清空头像');
+  eq(clear.body.user.avatarUrl, '', '清空后 avatarUrl 是空串');
+
+  // 7) 头像要能通过 /me 读回来（前端靠它渲染）
+  await call('/api/auth/profile', {
+    method: 'PATCH',
+    headers: authHeader(userToken),
+    body: { avatarUrl: proxy },
+  });
+  const back = await call('/api/auth/me', { headers: authHeader(userToken) });
+  eq(back.body.user.avatarUrl, proxy, '/me 能读回头像地址');
+}
+
 restoreFetch();
 
 console.log('\n' + '='.repeat(56));

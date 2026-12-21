@@ -26,6 +26,12 @@
     .card .desc { font-size: 12.5px; color: #8496b6; margin-bottom: 16px; }
 
     .profile-top { display: flex; align-items: center; gap: 16px; margin-bottom: 18px; flex-wrap: wrap; }
+    .avatar-wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; flex: none; }
+    .avatar-actions { display: flex; gap: 6px; }
+    .avatar-hint { font-size: 10.5px; color: #64748b; line-height: 1.4; text-align: center; max-width: 110px; }
+    .btn.small { padding: 5px 10px; font-size: 11.5px; border-radius: 8px; }
+    .btn.ghost { background: transparent; color: #94a3b8; }
+    .btn.ghost:hover { background: rgba(255,255,255,0.08); }
     .avatar {
       width: 64px; height: 64px; border-radius: 50%; flex: none;
       display: flex; align-items: center; justify-content: center;
@@ -103,7 +109,15 @@
     <!-- 个人信息 -->
     <div class="card" id="profileCard" style="display:none">
       <div class="profile-top">
-        <div class="avatar" id="avatar"></div>
+        <div class="avatar-wrap">
+          <div class="avatar" id="avatar"></div>
+          <div class="avatar-actions">
+            <input type="file" id="avatar-file" accept="image/jpeg,image/png,image/webp" hidden>
+            <button type="button" class="btn small" id="avatar-upload">更换头像</button>
+            <button type="button" class="btn small ghost" id="avatar-clear" style="display:none">移除</button>
+          </div>
+          <div class="avatar-hint" id="avatar-hint">JPG / PNG / WebP，≤5MB，会自动压缩</div>
+        </div>
         <div class="profile-meta">
           <div class="name" id="displayNameTop">-</div>
           <div class="mail" id="emailTop">-</div>
@@ -188,6 +202,7 @@
     </div>
   </div>
 
+  <script src="./assets/hsl-upload.js"></script>
   <script src="./assets/hsl-account.js"></script>
   <script>
   (function () {
@@ -228,8 +243,10 @@
 
       var initial = String(user.authorName || user.displayName || '?').slice(0, 1).toUpperCase();
       $('avatar').innerHTML = user.avatarUrl
-        ? '<img src="' + esc(user.avatarUrl) + '" alt="">'
+        ? '<img src="' + esc(user.avatarUrl) + '" alt="" id="avatar-img">'
         : esc(initial);
+      $('avatar-clear').style.display = user.avatarUrl ? '' : 'none';
+      $('avatar-upload').textContent = user.avatarUrl ? '更换头像' : '上传头像';
 
       $('p-display').value = user.displayName || '';
       $('p-author').value = user.authorName || '';
@@ -283,6 +300,77 @@
         '</div>';
       }).join('');
     }
+
+    /* ---------------- 头像上传（走 ImgBB + 本站反代） ---------------- */
+
+    function setAvatarHint(text, kind) {
+      var el = $('avatar-hint');
+      el.textContent = text;
+      el.style.color = kind === 'err' ? '#f87171' : (kind === 'ok' ? '#6ee7b7' : '#64748b');
+    }
+
+    /** 把 upload 接口返回的代理地址写进用户资料 */
+    function saveAvatar(url) {
+      return api('/api/auth/profile', { method: 'PATCH', body: { avatarUrl: url } })
+        .then(function (r) {
+          if (HSLAccount.handleAuthError(r)) return null;
+          var b = r.body || {};
+          if (!b.ok) throw new Error(b.error || '保存头像失败');
+          HSLAccount.adoptSession(HSLAccount.token(), b.user);
+          user = b.user;
+          render(user);
+          return b.user;
+        });
+    }
+
+    $('avatar-upload').addEventListener('click', function () {
+      $('avatar-file').click();
+    });
+
+    $('avatar-file').addEventListener('change', function () {
+      var file = this.files && this.files[0];
+      try { this.value = ''; } catch (e) {}   // 允许重复选同一张
+      if (!file) return;
+
+      if (!window.HSLUpload) {
+        setAvatarHint('上传模块没加载成功，请刷新页面重试', 'err');
+        return;
+      }
+
+      var btn = $('avatar-upload');
+      btn.disabled = true;
+      btn.textContent = '上传中…';
+      setAvatarHint('正在处理…');
+
+      HSLUpload.upload(file, {
+        onProgress: function (t) { setAvatarHint(t); },
+      }).then(function (r) {
+        setAvatarHint('正在保存…');
+        return saveAvatar(r.url);
+      }).then(function (u) {
+        if (u) setAvatarHint('头像已更新', 'ok');
+        else setAvatarHint('');
+      }).catch(function (e) {
+        setAvatarHint(e && e.message ? e.message : '上传失败', 'err');
+      }).then(function () {
+        btn.disabled = false;
+        btn.textContent = HSLAccount.current() && HSLAccount.current().avatarUrl ? '更换头像' : '上传头像';
+      });
+    });
+
+    $('avatar-clear').addEventListener('click', function () {
+      if (!confirm('确定要移除头像吗？')) return;
+      var btn = this;
+      btn.disabled = true;
+      setAvatarHint('正在移除…');
+      saveAvatar('').then(function (u) {
+        if (u) setAvatarHint('已移除头像', 'ok');
+      }).catch(function (e) {
+        setAvatarHint((e && e.message) || '移除失败', 'err');
+      }).then(function () {
+        btn.disabled = false;
+      });
+    });
 
     /* ---------------- 事件 ---------------- */
 
