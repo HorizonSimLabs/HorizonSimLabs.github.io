@@ -314,8 +314,14 @@ async function handleFollowToggle(request, env, targetId, action) {
  * 论坛
  * ============================================================ */
 
-const CATEGORIES = new Set(['general', 'help', 'show', 'trade', 'other']);
-const CATEGORY_LABEL = { general: '综合', help: '求助', show: '展示', trade: '交易', other: '其它' };
+/**
+ * 分类：只保留「普通帖」和「求助」两种。
+ * 之前有 5 个分类（综合/求助/展示/交易/其它），实际用不上反而让人选择困难，砍掉。
+ * 老数据里的 show/trade/other 仍能正常显示（读的时候不校验），
+ * 只是新建帖子只接受这两个。
+ */
+const CATEGORIES = new Set(['general', 'help']);
+const CATEGORY_LABEL = { general: '普通帖', help: '求助' };
 
 function threadOut(row, user) {
   return {
@@ -324,7 +330,8 @@ function threadOut(row, user) {
     body: row.body || '',
     images: imagesOut(row.images),
     category: row.category || 'general',
-    categoryLabel: CATEGORY_LABEL[row.category] || '综合',
+    // 老数据里可能有 show / trade / other，给个兜底标签，别显示成空白
+    categoryLabel: CATEGORY_LABEL[row.category] || '普通帖',
     pinned: !!row.pinned,
     locked: !!row.locked,
     views: row.views || 0,

@@ -17,9 +17,12 @@
         <h1>论坛</h1>
         <div class="c-sub">发帖交流模拟飞行的各种事。可以贴图，每篇都能回复。</div>
       </div>
-      <div class="c-head-actions" id="c-notify-host">
+      <div class="c-head-actions">
         <a class="c-btn" href="./creator.html">创作者</a>
+        <!-- 发帖按钮必须放在 c-notify-host 外面：
+             HSLCommunity.init 会把它挂载铃铛的容器整个 innerHTML 覆盖掉 -->
         <a class="c-btn primary" href="#" id="newBtn">＋ 发帖</a>
+        <span id="c-notify-host"></span>
       </div>
     </div>
 
@@ -31,11 +34,8 @@
 
       <label class="c-label" for="f-cat">分类</label>
       <select class="c-select" id="f-cat">
-        <option value="general">综合</option>
+        <option value="general">普通帖</option>
         <option value="help">求助</option>
-        <option value="show">展示</option>
-        <option value="trade">交易</option>
-        <option value="other">其它</option>
       </select>
 
       <label class="c-label" for="f-body">正文</label>
@@ -61,11 +61,7 @@
 
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px" id="cats">
       <button class="c-btn small on" data-cat="">全部</button>
-      <button class="c-btn small" data-cat="general">综合</button>
       <button class="c-btn small" data-cat="help">求助</button>
-      <button class="c-btn small" data-cat="show">展示</button>
-      <button class="c-btn small" data-cat="trade">交易</button>
-      <button class="c-btn small" data-cat="other">其它</button>
     </div>
 
     <div id="list"></div>
