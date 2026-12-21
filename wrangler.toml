@@ -1,0 +1,35 @@
+name = "horizonsimlabs-api"
+main = "worker/src/index.js"
+compatibility_date = "2025-01-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "twikoo"
+database_id = "10ddc8fd-c236-4e0c-a866-416a02f30eb6"
+
+[observability]
+enabled = true
+
+# ============================================================
+# 账号系统开关（非密钥；密钥用 npx wrangler secret put <名字>）
+#
+# 密钥：
+#   BREVO_API_KEY   Brevo 发信 key，注册登录必需
+#   ADMIN_TOKEN     审核后台口令（原来就有）
+#   IMGBB_KEY       图片上传（原来就有）
+# ============================================================
+[vars]
+# 注册后是否必须验证邮箱（"0" = 不验证直接用）
+AUTH_REQUIRE_VERIFY = "1"
+# 投稿是否必须登录（"0" = 允许游客投稿，作者手填）
+UPLOAD_REQUIRE_LOGIN = "1"
+# 邮件里链接用的站点地址
+PUBLIC_BASE_URL = "https://horizonsimlabs.dpdns.org"
+# 发件人（域名要先在 Brevo 后台认证）
+MAIL_FROM = "HorizonSimLabs <no-reply@horizonsimlabs.dpdns.org>"
+
+# ★ 跑免费版 Worker（10ms CPU）时改成 "1"：
+#   密码哈希从 10 万次降到 3 万次，登录请求的 CPU 从约 37ms 降到约 12ms。
+#   代价：单条泄露密码的离线破解成本大约降 3.3 倍。有用户量之后建议换回付费版。
+#   当前值 "1" = 免费版档位。
+AUTH_FREE_TIER = "1"

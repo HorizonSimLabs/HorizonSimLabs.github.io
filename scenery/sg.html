@@ -1,0 +1,781 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="referrer" content="no-referrer" />
+  <title>新加坡地景 - HorizonSimLabs</title>
+  <link rel="icon" href="../HorizonSimLabs.png" type="image/png">
+    <script src="../assets/echarts.min.js"></script>
+  <script>
+    // 站内 echarts 加载失败（文件缺失/被拦截）时再退回公共 CDN
+    if (typeof echarts === 'undefined') {
+      document.write('<script src="https://unpkg.com/echarts@5.5.0/dist/echarts.min.js"><\/script>');
+      document.write('<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"><\/script>');
+    }
+  </script>
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #f5f7fa; overflow: hidden; font-family: system-ui, sans-serif; }
+    #map { width: 100%; height: 100%; }
+    /* 卡片外观统一交给 ../assets/scenery.css（深/浅色主题自动适配） */
+    #my-tooltip { white-space: nowrap; }
+    #my-tooltip .my-link { text-decoration: none; }
+    #my-tooltip .my-link:hover { text-decoration: underline; }
+    .ui-btn {
+      position: fixed; top: 15px; padding: 8px 16px; background: rgba(15, 23, 42, 0.8); color: white;
+      border: 1px solid rgba(255,255,255,0.2); border-radius: 6px; cursor: pointer; font-size: 14px; 
+      box-shadow: 0 4px 12px rgba(0,0,0,0.2); z-index: 9999; text-decoration: none;
+      backdrop-filter: blur(10px); transition: 0.3s;
+    }
+    .ui-btn:hover { background: #3b82f6; border-color: #3b82f6; }
+    #back-btn { left: 15px; }
+    #lang-btn { right: var(--hsl-lang-right, 236px); background: #10b981; border-color: #10b981; }
+    #lang-btn:hover { background: #059669; }
+    #loading-tip { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); color: #64748b; font-size: 16px; z-index: 1; }
+    /* 手机端保持与桌面一致的卡片观感，仅收窄最大宽度 */
+    @media (max-width: 768px) { #my-tooltip { max-width: calc(100vw - 20px); } }
+  
+    /* ===== 悬停信息卡片：与 scenery.html 的 ECharts 悬停气泡完全一致 ===== */
+    #my-tooltip {
+      position: fixed; left: 0; top: 0; z-index: 9999999; display: none;
+      width: max-content; max-width: min(320px, calc(100vw - 24px));
+      max-height: min(70vh, 520px); overflow-y: auto; overscroll-behavior: contain;
+      padding: 5px 8px 10px; box-sizing: border-box;
+      background: #fff; color: #666;
+      border: 1px solid #666; border-radius: 4px;
+      box-shadow: 1px 2px 10px rgba(0, 0, 0, .2);
+      font-family: system-ui, sans-serif; font-size: 14px;
+      line-height: 1.5; white-space: normal; text-align: left;
+      touch-action: pan-y;
+    }
+    #my-tooltip .tip-title { font-weight: bold; font-size: 14px; color: #666; margin-bottom: 0; }
+    #my-tooltip .tip-sub { font-size: 12px; color: #999; }
+    #my-tooltip .tip-plain { color: #666; }
+    #my-tooltip .tip-row { color: #666; }
+    #my-tooltip .tip-row .lv { color: #999; margin-right: 4px; }
+    #my-tooltip .tip-row--indent { padding-left: 8px; }
+    #my-tooltip .tip-none { color: #999; }
+    #my-tooltip .tip-remark { color: #666; }
+    #my-tooltip .tip-hr,
+    #my-tooltip hr { border: none; border-top: 1px dashed #d9d9d9; margin: 4px 0; }
+    #my-tooltip .tip-index {
+      display: inline-block; margin-bottom: 2px; padding: 0 5px; border-radius: 3px;
+      background: #f2f2f2; color: #666; font-size: 12px;
+    }
+    #my-tooltip .tip-item--sep { margin-top: 5px; padding-top: 5px; border-top: 1px dashed #d9d9d9; }
+    #my-tooltip .tip-sec--sep { margin-top: 5px; padding-top: 5px; border-top: 1px dashed #d9d9d9; }
+    #my-tooltip .my-link { color: #1890ff; text-decoration: none; }
+    #my-tooltip .my-link:hover { text-decoration: underline; }
+  </style>
+  <link rel="stylesheet" href="../assets/hsl-account.css">
+</head>
+<body>
+  <div id="loading-tip">正在加载新加坡地图...</div>
+  <a href="../scenery.html" id="back-btn" class="ui-btn">← 返回全球</a>
+  <div class="hsl-account-slot" id="hsl-account-slot"></div>
+  <button id="lang-btn" class="ui-btn">Switch to English</button>
+  <div id="map"></div>
+  <div id="my-tooltip"></div>
+
+  <script>
+    // ★ 之前用 'ontouchstart' in window 判定手机，触屏笔记本/二合一平板会被误判成手机，
+    //   于是根本不注册 mouseover —— 鼠标放上去什么都不显示。现在只按 UA 判定。
+    const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+    // 鼠标当前位置（给悬停卡片定位兜底用）
+    const lastPointer = { x: 200, y: 200 };
+    window.addEventListener('mousemove', function (e) { lastPointer.x = e.clientX; lastPointer.y = e.clientY; }, { passive: true });
+    let currentLang = 'zh';
+
+    const i18n = {
+      zh: { back: "← 返回全球", author: "作者：", download: "下载方式：", free: "免费版", paid: "付费版", remark: "备注：", noLink: "无", clickDownload: "点击下载", unknown: "未知", langBtn: "Switch to English" },
+      en: { back: "← Back to World", author: "Author: ", download: "Download: ", free: "Free Version", paid: "Paid Version", remark: "Remark: ", noLink: "None", clickDownload: "Download", unknown: "Unknown", langBtn: "切换到中文" }
+    };
+
+    // ★ 新加坡的 5 个社区发展理事会（CDC）区域，对应 GeoJSON/Singapore.json 里的要素
+    const sgMapDict = {
+      'Central Singapore Community Development Council': { zh: '中区', en: 'Central Singapore' },
+      'North East Community Development Council': { zh: '东北区', en: 'North East' },
+      'North West Community Development Council': { zh: '西北区', en: 'North West' },
+      'South East Community Development Council': { zh: '东南区', en: 'South East' },
+      'South West Community Development Council': { zh: '西南区', en: 'South West' }
+    };
+
+    // 新加坡城市/地标 → 所属 CDC 区（需求里说地景条目会写「新加坡」，
+    // 所以这里主要是给写了具体地点时用的）
+    const sgAlias = {
+      // 注意：「新加坡 / Singapore」属于整国名字，放在 COUNTRY_LEVEL 里单独处理，
+      //       这里不能再映射到中区，否则整国条目会被当成中区条目。
+      // 具体地点
+      '樟宜': 'South East Community Development Council', '樟宜机场': 'South East Community Development Council',
+      'Changi': 'South East Community Development Council', 'Changi Airport': 'South East Community Development Council',
+      '滨海湾': 'Central Singapore Community Development Council', 'Marina Bay': 'Central Singapore Community Development Council',
+      '裕廊': 'South West Community Development Council', 'Jurong': 'South West Community Development Council',
+      '实里达': 'North East Community Development Council', 'Seletar': 'North East Community Development Council',
+      '兀兰': 'North West Community Development Council', 'Woodlands': 'North West Community Development Council',
+      '榜鹅': 'North East Community Development Council', 'Punggol': 'North East Community Development Council',
+      '巴耶利峇': 'South East Community Development Council', 'Paya Lebar': 'South East Community Development Council',
+      // 5 个 CDC 区的各种写法
+      '中区': 'Central Singapore Community Development Council', 'Central': 'Central Singapore Community Development Council',
+      '东北区': 'North East Community Development Council', 'North East': 'North East Community Development Council',
+      '西北区': 'North West Community Development Council', 'North West': 'North West Community Development Council',
+      '东南区': 'South East Community Development Council', 'South East': 'South East Community Development Council',
+      '西南区': 'South West Community Development Council', 'South West': 'South West Community Development Council'
+    };
+
+    // 「整个新加坡」= 地景条目里写 新加坡/Singapore 这种国家级名字
+    const COUNTRY_LEVEL = ['新加坡', 'Singapore', 'Republic of Singapore'];
+
+    function stripSuffix(name) {
+      return String(name || '')
+        .replace(/\s*Community Development Council$/i, '')
+        .trim();
+    }
+
+    function getTranslatedName(rawName) {
+      const key = findDictKey(rawName);
+      if (key && sgMapDict[key] && currentLang === 'zh') return sgMapDict[key].zh;
+      return stripSuffix(rawName);
+    }
+
+    function findDictKey(name) {
+      const raw = String(name || '').trim();
+      if (sgMapDict[raw]) return raw;
+      const s = stripSuffix(raw);
+      for (let k in sgMapDict) {
+        if (k === raw || stripSuffix(k) === s) return k;
+        if (sgMapDict[k].zh === raw) return k;
+      }
+      return null;
+    }
+
+    // 把地景条目的名字统一成底图主键
+    function cleanSgName(name) {
+      if (!name) return '';
+      const raw = String(name || '').trim();
+
+      const direct = findDictKey(raw);
+      if (direct) return direct;
+      if (COUNTRY_LEVEL.indexOf(raw) >= 0) return raw;   // 整国条目原样保留，交给国家层处理
+      if (sgAlias[raw]) return sgAlias[raw];
+
+      for (let k in sgMapDict) {
+        if (sgMapDict[k].zh === raw || raw.indexOf(sgMapDict[k].zh) === 0) return k;
+      }
+      return stripSuffix(raw);
+    }
+
+    function parseBilingual(text) {
+      if (!text) return '';
+      const parts = text.split('|');
+      if (currentLang === 'zh') return parts[0].trim();
+      return (parts[1] || parts[0]).trim();
+    }
+
+    // ==================== 卡片渲染 ====================
+    // ★ 一个地点可能有多个作者做的插件。buildHtml 负责「单条」卡片，
+    //   renderNodeHtml 负责「把同一地点的所有条目拼起来」——不再只显示第一条。
+    function formatCardLink(link, t) {
+      if (!link || link === '无' || link === 'None' || link === 'null') return t.noLink;
+      const lower = String(link).toLowerCase();
+      if (lower.startsWith('http://') || lower.startsWith('https://')) {
+        return '<a class="my-link" href="' + link + '" target="_blank" rel="noopener">' + t.clickDownload + '</a>';
+      }
+      return '<span class="tip-plain">' + link + '</span>';
+    }
+
+    function buildHtml(rawProvince, author, freeLink, freeLevel, paidLink, paidLevel, remark) {
+      const t = i18n[currentLang];
+      const displayAuthor = parseBilingual(author);
+      const displayFreeLevel = parseBilingual(freeLevel);
+      const displayPaidLevel = parseBilingual(paidLevel);
+      const displayRemark = parseBilingual(remark);
+      const parsedFreeLink = parseBilingual(freeLink);
+      const parsedPaidLink = parseBilingual(paidLink);
+
+      const key = cleanSgName(rawProvince);
+      const titleName = sgMapDict[key] ? getTranslatedName(key) : rawProvince;
+      const subtitleRaw = key && titleName !== rawProvince ? rawProvince : '';
+      let html = '<div class="tip-title">' + titleName + '</div>';
+      if (subtitleRaw) html += '<div class="tip-sub">' + parseBilingual(subtitleRaw) + '</div>';
+
+      html += '<div class="tip-row">' + t.author + '<b>' + (displayAuthor || t.unknown) + '</b></div>';
+      html += '<div class="tip-row">' + t.download + '</div>';
+
+      if (parsedFreeLink || displayFreeLevel) {
+        html += '<div class="tip-row tip-row--indent"><span class="lv">' + t.free + (displayFreeLevel ? ' (' + displayFreeLevel + ')' : '') + '</span>' + formatCardLink(parsedFreeLink, t) + '</div>';
+      }
+      if (parsedPaidLink || displayPaidLevel) {
+        html += '<div class="tip-row tip-row--indent"><span class="lv">' + t.paid + (displayPaidLevel ? ' (' + displayPaidLevel + ')' : '') + '</span>' + formatCardLink(parsedPaidLink, t) + '</div>';
+      }
+      if (displayRemark) html += '<div class="tip-remark">' + t.remark + displayRemark + '</div>';
+
+      return html;
+    }
+
+    // ★ 同一地点的多个插件全部显示：多于一条时加「第几条 / 共几条」和分隔线
+    function renderNodeHtml(items) {
+      if (!items || !items.length) return '';
+      if (items.length === 1) {
+        const it = items[0];
+        return buildHtml(it.rawProvince, it.author, it.freeLink, it.freeLevel, it.paidLink, it.paidLevel, it.remark);
+      }
+      const total = items.length;
+      let out = '';
+      items.forEach(function (it, idx) {
+        const card = buildHtml(it.rawProvince, it.author, it.freeLink, it.freeLevel, it.paidLink, it.paidLevel, it.remark);
+        const cls = idx === 0 ? 'tip-item' : 'tip-item tip-item--sep';
+        out += '<div class="' + cls + '"><span class="tip-index">' + (idx + 1) + '/' + total + '</span>' + card + '</div>';
+      });
+      return out;
+    }
+
+
+    const myChart = echarts.init(document.getElementById('map'));
+    const tooltipEl = document.getElementById('my-tooltip');
+    let allParsedData = [];
+    const provinceDataMap = {};
+
+
+
+    // ==================== 地景数据：Cloudflare D1 接口 ====================
+    // 数据源：D1（Cloudflare Worker + D1 scenery 表），静态文件已全部迁走。
+    // 接口返回 { ok: true, count, data: [{ rawProvince, author, freeLink, freeLevel, paidLink, paidLevel, remark }] }
+    // 这里只有接口一个数据源，所有历史数据都已经在 D1 里。
+    const LANDSCAPES_API = 'https://scenery.horizonsimlabs.dpdns.org/api/landscapes';
+
+
+    async function fetchLandscapes() {
+      const res = await fetch(LANDSCAPES_API + (LANDSCAPES_API.indexOf('?') < 0 ? '?t=' : '&t=') + Date.now());
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      if (!data || data.ok === false || !Array.isArray(data.data)) throw new Error('接口返回格式不正确');
+      console.info('[地景数据] 来自 D1 接口：' + data.data.length + ' 条');
+      return data;
+    }
+
+    // ==================== 地景数据解析 ====================
+    // ★ 关键：必须按「行」解析。
+    //   地景条目里很多备注带英文逗号，例如
+    //     "...;属华东插件，AF4/AFG|Belongs to the East China plugin,both for AF4 and AFG"
+    //   如果用 split(',') 切，这一条会被切成 "…the East China plugin" 和 "both for AF4 and AFG" 两条，
+    //   而两边都没有引号包裹，正则再去引号时就会把相邻两行粘在一起 —— 于是新加坡页会混进中国的地景数据。
+    function parseDoneJson(rawText) {
+      const result = [];
+      if (!rawText) return result;
+
+      // ★ D1 接口返回的是 { ok, count, data: [...] } 这样的对象，直接把每条记录映射成同样结构
+      if (typeof rawText === 'object') {
+        const list = Array.isArray(rawText) ? rawText : (Array.isArray(rawText.data) ? rawText.data : []);
+        list.forEach(item => {
+          const rawProvince = String(item.rawProvince || '').trim();
+          if (!rawProvince) return;
+          result.push({
+            rawProvince: rawProvince,
+            author: item.author || i18n[currentLang].unknown,
+            freeLink: item.freeLink || '', freeLevel: item.freeLevel || '',
+            paidLink: item.paidLink || '', paidLevel: item.paidLevel || '',
+            remark: item.remark || ''
+          });
+        });
+        return result;
+      }
+
+      let body = rawText.replace(/^\s*\[/, '').replace(/\]\s*$/, '');
+
+      const lines = body.split(/\r?\n/);
+      lines.forEach(line => {
+        let l = line.trim();
+        if (!l) return;
+
+        // 去掉 JSON 数组里的行尾逗号 + 首尾引号（逐行处理，天然不会被正文里的逗号切坏）
+        l = l.replace(/,\s*$/, '').trim();
+        l = l.replace(/^"/, '').replace(/"$/, '').trim();
+        if (!l) return;
+
+        l = l.replace(/；/g, ';');   // 兼容中文分号
+
+        const parts = l.split(';');
+        const rawProvince = (parts[0] || '').trim();
+        if (!rawProvince) return;
+
+        // 备注里可能有分号，全部并入备注
+        const remark = parts.length > 6 ? parts.slice(6).join(';') : (parts[6] || '');
+
+        result.push({
+          rawProvince: rawProvince,
+          author: parts[1] || i18n[currentLang].unknown,
+          freeLink: parts[2] || '', freeLevel: parts[3] || '',
+          paidLink: parts[4] || '', paidLevel: parts[5] || '',
+          remark: remark
+        });
+      });
+
+      return result;
+    }
+
+    async function fetchData() {
+      allParsedData = [];
+      try {
+        const doneRes = await fetchLandscapes();
+        if (doneRes.ok) {
+          allParsedData = parseDoneJson(doneRes);
+        }
+      } catch (e) { console.error("读取地景数据失败", e); }
+    }
+
+    const SINGAPORE_GEOJSON_URLS = [
+      '../GeoJSON/Singapore.json'
+    ];
+
+    async function loadSingaporeGeoJson() {
+      for (const url of SINGAPORE_GEOJSON_URLS) {
+        try {
+          const res = await fetch(url);
+          if (res.ok) return await res.json();
+        } catch (e) { console.warn('新加坡地图数据读取失败：', url); }
+      }
+      throw new Error('新加坡地图数据加载失败，请检查 GeoJSON/Singapore.json。');
+    }
+
+    async function renderMap() {
+      myChart.showLoading();
+      try {
+        const realGeoJson = await loadSingaporeGeoJson();
+        echarts.registerMap('singapore', realGeoJson);
+
+        const features = realGeoJson.features.map(f => f.properties.name);
+        const mapData = [];
+
+        for (let key in provinceDataMap) { delete provinceDataMap[key]; }
+
+        // ★ 严格过滤：只有「真正属于新加坡」的条目才参与匹配
+        //   别的国家的数据（中国、日本…）虽然也读进来了，但这里必须全部丢掉，
+        //   否则会错误归属到新加坡某个区，hover 时冒出来一堆中国地景。
+        // 判定顺序：
+        //   1) 名字就是 新加坡/Singapore → 整国条目
+        //   2) 名字能精确命中某个区域（中区 / Central / 樟宜 …）
+        //   3) 其余一律忽略
+        const countryLevelItems = allParsedData.filter(item => {
+          const raw = String(item.rawProvince || '').trim();
+          return COUNTRY_LEVEL.indexOf(raw) >= 0;
+        });
+
+        const isKnownArea = (name) => {
+          if (!name) return null;
+          if (features.indexOf(name) >= 0) return name;
+          if (sgAlias[name] && features.indexOf(sgAlias[name]) >= 0) return sgAlias[name];
+          const zh = Object.keys(sgMapDict).find(k => sgMapDict[k].zh === name);
+          if (zh && features.indexOf(zh) >= 0) return zh;
+          return null;
+        };
+
+        const itemTarget = {};
+        allParsedData.forEach(item => {
+          const raw = String(item.rawProvince || '').trim();
+          if (COUNTRY_LEVEL.indexOf(raw) >= 0) return;   // 整国条目后面单独处理
+
+          const target = isKnownArea(raw);
+          if (!target) {
+            // 不属于新加坡的地点：直接跳过（不再兜底到中区）
+            return;
+          }
+          (itemTarget[target] = itemTarget[target] || []).push(item);
+        });
+
+        const countryHtml = renderNodeHtml(countryLevelItems);
+
+        // ★ 只有「这个区自己有地景」的区才点亮、才在悬停时出卡片；
+        //   写了整国（新加坡）时不再把 5 个区全部染色——鼠标放哪都出中区就是那样造成的。
+        features.forEach(featureName => {
+          const localItems = itemTarget[featureName];
+          if (!localItems || !localItems.length) return;
+
+          mapData.push({ name: featureName, itemStyle: { areaColor: 'rgba(0, 180, 100, 0.6)' } });
+          provinceDataMap[featureName] = renderNodeHtml(localItems);
+        });
+
+        // 整国条目：没有具体区的时候挂在所有区域上（此时地图整体高亮）；有具体区时只在区外空白处提示
+        const hasLocal = features.some(f => itemTarget[f] && itemTarget[f].length);
+        if (countryHtml) {
+          if (hasLocal) {
+            features.forEach(featureName => {
+              if (provinceDataMap[featureName]) {
+                provinceDataMap[featureName] += '<div class="tip-item tip-item--sep">' + countryHtml + '</div>';
+              }
+            });
+          } else {
+            features.forEach(featureName => {
+              mapData.push({ name: featureName, itemStyle: { areaColor: 'rgba(0, 180, 100, 0.6)' } });
+              provinceDataMap[featureName] = countryHtml;
+            });
+          }
+        }
+
+        myChart.hideLoading();
+        document.getElementById('loading-tip').style.display = 'none';
+
+        // 重新挂载时先收掉旧浮层（切换语言会重新渲染，避免残留）
+        hideTooltip();
+
+        myChart.setOption({
+          tooltip: { show: false },
+          series: [{
+            type: 'map',
+            map: 'singapore',
+            roam: true,
+            zoom: 1.1,
+            label: {
+              show: true,
+              fontSize: isMobile ? 8 : 10,
+              color: '#333',
+              formatter: function (params) { return getTranslatedName(params.name); }
+            },
+            itemStyle: { areaColor: '#e8ecf1', borderColor: '#ffffff', borderWidth: 1 },
+            selectedMode: false,
+            emphasis: { itemStyle: { areaColor: 'inherit' } },
+            data: mapData
+          }]
+        });
+
+      } catch (e) {
+        console.error("地图加载失败", e);
+        myChart.hideLoading();
+        const tipEl = document.getElementById('loading-tip');
+        tipEl.style.display = 'block';
+        tipEl.style.color = '#ef4444';
+        tipEl.innerHTML = '地图数据加载失败，请检查 GeoJSON/Singapore.json 是否存在。';
+      }
+    }
+
+    function updateUI() {
+      document.getElementById('lang-btn').innerText = i18n[currentLang].langBtn;
+      document.getElementById('back-btn').innerText = i18n[currentLang].back;
+    }
+
+    async function initApp() { updateUI(); await fetchData(); renderMap(); }
+    initApp();
+
+    document.getElementById('lang-btn').addEventListener('click', async () => {
+      currentLang = currentLang === 'zh' ? 'en' : 'zh';
+      updateUI(); await fetchData(); renderMap();
+    });
+
+    // ==================== 悬浮提示 ====================
+    // 卡片外观由 assets/scenery.css 提供；这里只负责内容与定位
+    let isOverBox = false;
+    let hideTimer = null;
+    let currentHoverName = null;
+    // ★ 兜底：鼠标停在地图上但 ECharts 没发 mouseover 时（停在边框上、标签上、或色块边缘），
+    //   用自己的坐标 → 经纬度 → 包含该点的要素来查卡片。这是「鼠标放上去没反应」的最后一道保险。
+    (function () {
+      let raf = 0;
+// GeoJSON/ 里是 ECharts 压缩格式（UTF8Encoding:true），环是字符串而不是点数组。
+      // ECharts 自己 internals 会解，但这里拿到的 geoJSON 仍可能是原样字符串，必须现场解一次。
+      function polyRings(poly) {
+        if (!poly || !poly.length) return [];
+        if (Array.isArray(poly[0])) return poly;      // 已经是点数组
+        // 单个压缩环 → 解成点数组
+        const s = poly;
+        const out = [];
+        let x = 0, y = 0;
+        for (let i = 0; i + 1 < s.length; i += 2) {
+          const nx = s.charCodeAt(i) - 64, ny = s.charCodeAt(i + 1) - 64;
+          x += (nx >> 1) ^ (-(nx & 1));
+          y += (ny >> 1) ^ (-(ny & 1));
+          if (x === 0 && y === 0) break;
+          out.push([x / 1024, y / 1024]);
+        }
+        return [out];
+      }
+let cachedGeo = null;
+      function getDecodedGeo() {
+        if (cachedGeo) return cachedGeo;
+        const opt = myChart.getOption && myChart.getOption();
+        const mapName = opt && opt.series && opt.series[0] && opt.series[0].map;
+        if (!mapName || !echarts.getMap) return null;
+        const mapObj = echarts.getMap(mapName);
+        const raw = mapObj && (mapObj.geoJSON || mapObj.geoJson);
+        if (!raw || !raw.features) return null;
+        // 页面自己有 decodeGeoJson（丹麦/马来西亚等）就复用，保证解码口径一致
+        try {
+          if (typeof decodeGeoJson === 'function' && raw.UTF8Encoding !== false) {
+            const d = decodeGeoJson(raw);
+            if (d && d.features && d.features[0] && d.features[0].geometry && Array.isArray(d.features[0].geometry.coordinates)) { cachedGeo = d; return d; }
+          }
+        } catch (e) { /* 走下面的兜底解码 */ }
+        cachedGeo = { type: 'FeatureCollection', features: raw.features.map(function (f) { return { type: 'Feature', properties: f.properties || {}, geometry: { type: f.geometry.type, coordinates: decodePolys(f.geometry) } }; }) };
+        return cachedGeo;
+      }
+      function ringPoints(s, off) {
+        if (Array.isArray(s)) return s;
+        let x = 0, y = 0, i = 0;
+        if (typeof s !== 'string') return [];
+        // 官方格式：首两字符是 64+首点x、64+首点y
+        if (s.charCodeAt(0) === 64 && s.length > 2) {
+          x = s.charCodeAt(1) - 64;
+          y = s.charCodeAt(2) - 64;
+          i = 3;
+        }
+        if (Array.isArray(off) && off.length === 2) { x = off[0]; y = off[1]; }
+        const out = [];
+        for (; i + 1 < s.length; i += 2) {
+          const nx = s.charCodeAt(i) - 64, ny = s.charCodeAt(i + 1) - 64;
+          x += (nx >> 1) ^ (-(nx & 1));
+          y += (ny >> 1) ^ (-(ny & 1));
+          if (x === 0 && y === 0) break;
+          out.push([x / 1024, y / 1024]);
+        }
+        return out;
+      }
+      // 返回 [[环,[环]...], ...]：外环 + 洞
+      function decodePolys(g) {
+        const offs = g.encodeOffsets || null;
+        function normRing(node, off) {
+          if (typeof node === 'string') return [ringPoints(node, off)];
+          if (Array.isArray(node) && node.length && typeof node[0] === 'string') return [ringPoints(node[0], Array.isArray(off) ? off[0] : null)];
+          return [];
+        }
+        const isStr = v => typeof v === 'string';
+        const isPt = v => Array.isArray(v) && v.length >= 2 && typeof v[0] === 'number';
+        function walk(node, off, acc) {
+          if (isStr(node)) { acc.push(ringPoints(node, off)); return; }
+          if (!Array.isArray(node)) return;
+          if (node.length && node.every(p => Array.isArray(p) && typeof p[0] === 'number' && typeof p[1] === 'number')) { acc.push(node); return; }
+          const flatStr = node.every(x => isStr(x));
+          if (flatStr) {
+            node.forEach((s, i) => acc.push(ringPoints(s, Array.isArray(off) && Array.isArray(off[i]) ? off[i] : null)));
+            return;
+          }
+          node.forEach((child, i) => walk(child, Array.isArray(off) ? off[i] : null, acc));
+        }
+        const rings = [];
+        walk(g.coordinates, offs, rings);
+        return rings.filter(r => r && r.length > 2);
+      }
+      function pickByPoint(px, py) {
+        const geo = getDecodedGeo();
+        if (!geo) return null;
+        const pt = myChart.convertFromPixel({ seriesIndex: 0 }, [px, py]);
+        if (!pt || !isFinite(pt[0]) || !isFinite(pt[1])) return null;
+        const lng = pt[0], lat = pt[1];
+        // ★ 多岛国家（澳大利亚/日本/新西兰等）的要素由很多个多边形拼成，
+        //   直接用「第一个环=外环、其余环=洞」的判定会漏掉大半国土（例如新南威尔士的主岛），
+        //   这里改成「命中任意一个环就算在里面」，多个要素同时命中就取面积最小的那个（飞地更具体）。
+        let bestName = null, bestRatio = -1;
+        for (let i = 0; i < geo.features.length; i++) {
+          const f2 = geo.features[i];
+          const g2 = f2 && f2.geometry;
+          const nm2 = f2 && f2.properties && f2.properties.name;
+          if (!g2 || !nm2 || !Array.isArray(g2.coordinates)) continue;
+          let hit = false;
+          for (let ri = 0; ri < g2.coordinates.length; ri++) {
+            const ring = g2.coordinates[ri];
+            if (!ring || ring.length < 3) continue;
+            let inside2 = false;
+            for (let ci = 0, cj = ring.length - 1; ci < ring.length; cj = ci++) {
+              const xi = ring[ci][0], yi = ring[ci][1];
+              const xj = ring[cj][0], yj = ring[cj][1];
+              if (((yi > lat) !== (yj > lat)) && (lng < (xj - xi) * (lat - yi) / ((yj - yi) || 1e-12) + xi)) inside2 = !inside2;
+            }
+            if (inside2) hit = true;
+          }
+          if (!hit) continue;
+          // 用要素包围盒对角线的倒数当「大小」，越小越具体
+          const bb = (f2.__bb || (f2.__bb = (function () {
+            let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+            g2.coordinates.forEach(function (r) { r.forEach(function (q) { if (q[0] < x0) x0 = q[0]; if (q[1] < y0) y0 = q[1]; if (q[0] > x1) x1 = q[0]; if (q[1] > y1) y1 = q[1]; }); });
+            return [x0, y0, x1, y1];
+          })()));
+          const size = Math.sqrt((bb[2] - bb[0]) ** 2 + (bb[3] - bb[1]) ** 2) || 1;
+          const ratio = 1 / size;
+          if (ratio > bestRatio) { bestRatio = ratio; bestName = nm2; }
+        }
+        if (bestName) return bestName;
+return null;
+      }
+      const holder = document.getElementById('map');
+      if (!holder) return;
+      holder.addEventListener('mousemove', function (e) {
+        // 卡片位置固定，不跟鼠标移动；这里只负责记录锚点、维持「还在区块上」的状态
+        lastPointer && Object.assign(lastPointer, { clientX: e.clientX, clientY: e.clientY, x: e.clientX, y: e.clientY });
+        if (!currentHoverName) rememberMouse(e.clientX, e.clientY);
+        if (raf) return;
+        raf = setTimeout(function () {
+          raf = 0;
+          if (isOverBox) return;
+          const rect = holder.getBoundingClientRect();
+          const name = pickByPoint(e.clientX - rect.left, e.clientY - rect.top);
+          const html = (myChart.__hoverIndex || {})[normAreaName(name)] || provinceDataMap[name];
+          if (name && html) {
+            keepTooltip();
+            if (currentHoverName !== name || tooltipEl.style.display !== 'block') {
+              currentHoverName = name;
+              tooltipEl.__areaName = name;
+              tooltipEl.nameAttr = name;
+              tooltipEl.innerHTML = html;
+              rememberMouse(e.clientX, e.clientY);
+              placeTooltipAt();
+            }
+            return;
+          }
+          // 鼠标不在任何地景区块上：若卡片还开着，给足够时间让鼠标挪到卡片上
+          if (currentHoverName && !hideTimer) scheduleHide();
+        });
+      }, { passive: true });
+      holder.addEventListener('mouseleave', function () {
+        if (!isOverBox) scheduleHide();
+      });
+    })();
+
+
+
+
+    // 卡片要显示在「当前鼠标悬停的区块」旁边（按悬停点算位置，不跟鼠标移动）
+    let hoverAnchor = null;
+    function rememberMouse(x, y) {
+      if (!isFinite(x) || !isFinite(y)) return;
+      hoverAnchor = { x: x, y: y };
+    }
+    function placeTooltipAt() {
+      let cx = null, cy = null;
+      if (hoverAnchor) { cx = hoverAnchor.x; cy = hoverAnchor.y; }
+      if (cx === null && lastPointer) { cx = lastPointer.clientX || lastPointer.x; cy = lastPointer.clientY || lastPointer.y; }
+      if (!isFinite(cx) || !isFinite(cy)) { cx = window.innerWidth / 2; cy = window.innerHeight / 2; }
+      tooltipEl.style.display = 'block';
+      tooltipEl.style.transform = 'none';
+      tooltipEl.style.bottom = 'auto';
+      const w = tooltipEl.offsetWidth || 360;
+      const h = tooltipEl.offsetHeight || 200;
+      const gap = 10;
+      // 默认放在鼠标右侧；右边放不下就翻到左边；上下夹在可视区内（顶部留出按钮高度）
+      let x = cx + 24;
+      if (x + w > window.innerWidth - 8) x = cx - w - 24;
+      if (x < 8) x = Math.max(8, Math.min(cx - w / 2, window.innerWidth - w - 8));
+      let y = cy - h / 2;
+      if (y < 64) y = 64;
+      if (y + h > window.innerHeight - gap) y = window.innerHeight - h - gap;
+      if (y < gap) y = gap;
+      tooltipEl.style.left = x + 'px';
+      tooltipEl.style.top = y + 'px';
+    }
+    // ★ 是否还停在同一个区块上：鼠标从绿色区域挪向卡片时会路过没地景的地方，
+    //   这段时间不能把卡片关掉，否则来不及把鼠标放上去。
+    let lastInsideAt = 0;
+    const HIDE_DELAY_MS = 1600;
+    function hideTooltipNow() {
+      if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+      lastInsideAt = 0;
+      tooltipEl.style.display = 'none';
+      currentHoverName = null;
+      tooltipEl.__areaName = '';
+      tooltipEl.nameAttr = '';
+    }
+    function scheduleHide() {
+      if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+      hideTimer = setTimeout(function () {
+        hideTimer = null;
+        // 计时结束时鼠标若回到了区块上、或已经停在卡片上，就继续显示
+        if (isOverBox) return;
+        if (Date.now() - lastInsideAt < HIDE_DELAY_MS - 50) return;
+        hideTooltipNow();
+      }, HIDE_DELAY_MS);
+    }
+    function keepTooltip() {
+      if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+      lastInsideAt = Date.now();
+    }
+    function normAreaName(n) {
+      let v = String(n || '').replace(/[\u00a0\u3000]/g, ' ').trim();
+      try { if (v.normalize) v = v.normalize('NFC'); } catch (e) { }
+      return v;
+    }
+
+    function showTooltipAt(contentHtml, event) {
+      if (!tooltipEl) return;
+      tooltipEl.innerHTML = contentHtml;
+      tooltipEl.style.transform = 'none';
+      tooltipEl.style.bottom = 'auto';
+      tooltipEl.style.display = 'block';
+
+      // 每次先归位，保证尺寸测量准确
+      tooltipEl.style.left = '0px';
+      tooltipEl.style.top = '0px';
+
+      // ★ 定位兜底：没拿到事件坐标时用鼠标当前位置，避免卡片停在左上角看不见
+      const evt = (event && typeof event.clientX === 'number') ? event : lastPointer;
+      let x = evt.clientX + 20;
+      let y = evt.clientY - 20;
+      const w = tooltipEl.offsetWidth;
+      const h = tooltipEl.offsetHeight;
+
+      if (x + w > window.innerWidth) x = Math.max(10, evt.clientX - w - 20);
+      if (y + h > window.innerHeight) y = Math.max(10, window.innerHeight - h - 10);
+      if (y < 10) y = 10;
+
+      tooltipEl.style.left = x + 'px';
+      tooltipEl.style.top = y + 'px';
+    }
+
+    function hideTooltip() {
+      if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+      isOverBox = false;
+      currentHoverName = null;
+      if (tooltipEl) tooltipEl.style.display = 'none';
+    }
+
+    if (!isMobile) {
+      myChart.on('mouseover', function (params) {
+        if (!provinceDataMap[params.name]) return;
+        if (isOverBox || currentHoverName === params.name) return;
+
+        clearTimeout(hideTimer);
+        currentHoverName = params.name;
+        tooltipEl.innerHTML = provinceDataMap[params.name];
+        tooltipEl.style.transform = 'none';
+        tooltipEl.style.bottom = 'auto';
+        tooltipEl.style.display = 'block';
+
+        const e2 = (params.event && params.event.event) || lastPointer || { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+        rememberMouse(Number(e2.clientX) || window.innerWidth / 2, Number(e2.clientY) || window.innerHeight / 2);
+        placeTooltipAt();
+      });
+
+      myChart.on('mouseout', function () {
+        // 离开区块不立刻关，留给用户把鼠标挪到卡片上的时间
+        if (currentHoverName && !hideTimer) scheduleHide();
+      });
+
+      tooltipEl.addEventListener('mouseenter', function () { isOverBox = true; keepTooltip(); });
+
+      tooltipEl.addEventListener('mouseleave', function () { isOverBox = false; hideTooltipNow(); });
+    }
+
+    // 手机端：点击显示 / 收起
+    myChart.on('click', function (params) {
+      if (!isMobile || !provinceDataMap[params.name]) return;
+      if (tooltipEl.style.display === 'block' && currentHoverName === params.name) {
+        hideTooltip();
+        return;
+      }
+      currentHoverName = params.name;
+      tooltipEl.innerHTML = provinceDataMap[params.name];
+      tooltipEl.style.left = '50%';
+      tooltipEl.style.top = 'auto';
+      tooltipEl.style.bottom = '50px';
+      tooltipEl.style.transform = 'translateX(-50%)';
+      tooltipEl.style.maxWidth = '90vw';
+      tooltipEl.style.whiteSpace = 'normal';
+      tooltipEl.style.display = 'block';
+    });
+
+    // 点空白处收起
+    myChart.getZr().on('click', function (event) {
+      if (isMobile && !event.target) hideTooltip();
+    });
+
+    window.addEventListener('resize', () => { myChart.resize(); hideTooltip(); });
+  </script>
+  <script src="../assets/hsl-account.js"></script>
+  <script>HSLAccount.init({ apiBase: window.HSL_API_BASE || 'https://scenery.horizonsimlabs.dpdns.org', accountUrl: '../account.html' });</script>
+</body>
+</html>

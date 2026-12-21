@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>HorizonSimLabs - 账号验证</title>
+  <link rel="icon" href="./HorizonSimLabs.png" type="image/png">
+  <link rel="stylesheet" href="./assets/hsl-account.css">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #0f172a; color: #e2e8f0; min-height: 100vh;
+      background-image: radial-gradient(circle at 20% -10%, #1e293b 0%, #0f172a 60%);
+      font: 15px/1.7 -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      display: flex; align-items: center; justify-content: center; padding: 24px 16px;
+    }
+    .card {
+      width: 100%; max-width: 460px; background: #16233b;
+      border: 1px solid rgba(255,255,255,0.12); border-radius: 16px;
+      padding: 32px 28px 26px; box-shadow: 0 26px 70px rgba(0,0,0,0.5); text-align: center;
+    }
+    .icon { font-size: 44px; line-height: 1; margin-bottom: 14px; }
+    h1 { font-size: 21px; color: #fff; margin-bottom: 8px; }
+    p { color: #94a3b8; font-size: 13.5px; margin-bottom: 8px; }
+    .msg { margin: 16px 0; padding: 12px 14px; border-radius: 10px; font-size: 13px; text-align: left; display: none; }
+    .msg.is-err { display: block; background: rgba(248,113,113,0.12); border: 1px solid rgba(248,113,113,0.45); color: #fca5a5; }
+    .msg.is-ok { display: block; background: rgba(52,211,153,0.12); border: 1px solid rgba(52,211,153,0.45); color: #6ee7b7; }
+    .btn {
+      display: inline-block; margin-top: 18px; padding: 12px 26px; border-radius: 10px;
+      font: inherit; font-size: 14px; font-weight: 700; color: #fff; text-decoration: none;
+      background: linear-gradient(120deg, #3b82f6, #6366f1); border: none; cursor: pointer;
+    }
+    .btn:hover { filter: brightness(1.1); }
+    .btn.ghost { background: transparent; border: 1px solid rgba(255,255,255,0.18); color: #cbd5e1; font-weight: 600; }
+    .links { margin-top: 18px; display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
+    .links a, .links button { font-size: 12.5px; color: #7ea8ff; text-decoration: none; background: none; border: none; cursor: pointer; font: inherit; }
+    .links a:hover, .links button:hover { text-decoration: underline; }
+    .spin {
+      width: 30px; height: 30px; margin: 6px auto 16px;
+      border: 3px solid rgba(126,168,255,0.25); border-top-color: #3b82f6;
+      border-radius: 50%; animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="spin" id="spin"></div>
+    <div class="icon" id="icon" style="display:none"></div>
+    <h1 id="title">正在验证…</h1>
+    <p id="sub">请稍候，不要关闭这个页面。</p>
+    <div class="msg" id="msg"></div>
+    <div id="actions"></div>
+    <div class="links">
+      <a href="./account.html">我的账号</a>
+      <a href="./index.html">返回主页</a>
+    </div>
+  </div>
+
+  <script src="./assets/hsl-account.js"></script>
+  <script>
+  (function () {
+    var API = window.HSL_API_BASE || 'https://scenery.horizonsimlabs.dpdns.org';
+
+    var spin = document.getElementById('spin');
+    var icon = document.getElementById('icon');
+    var title = document.getElementById('title');
+    var sub = document.getElementById('sub');
+    var msg = document.getElementById('msg');
+    var actions = document.getElementById('actions');
+
+    function fail(text) {
+      spin.style.display = 'none';
+      icon.style.display = '';
+      icon.textContent = '⚠️';
+      title.textContent = '验证没成功';
+      sub.textContent = '';
+      msg.className = 'msg is-err';
+      msg.textContent = text;
+      actions.innerHTML = '<a class="btn ghost" href="./index.html">返回主页</a>';
+    }
+
+    function ok(text, user) {
+      spin.style.display = 'none';
+      icon.style.display = '';
+      icon.textContent = '✅';
+      title.textContent = '验证成功';
+      sub.textContent = user ? '欢迎，' + (user.authorName || user.displayName) + '！账号已经启用了。' : '账号已经启用了。';
+      msg.className = 'msg is-ok';
+      msg.textContent = text;
+      actions.innerHTML =
+        '<a class="btn" href="./account.html">进入我的账号</a>' +
+        '<div style="margin-top:10px"><a class="btn ghost" href="./index.html">返回主页</a></div>';
+    }
+
+    function post(path, body) {
+      return fetch(API + path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }).then(function (r) {
+        return r.json().catch(function () { return { ok: false, error: 'HTTP ' + r.status }; })
+          .then(function (b) { return { status: r.status, body: b || {} }; });
+      });
+    }
+
+    var params = new URLSearchParams(location.search);
+    var verifyToken = params.get('token');
+    var changeToken = params.get('change');
+
+    if (verifyToken) {
+      post('/api/auth/verify-email', { token: verifyToken }).then(function (r) {
+        var b = r.body || {};
+        if (b.ok) {
+          if (b.token) HSLAccount.adoptSession(b.token, b.user);
+          ok('邮箱已验证，现在可以上传资源、管理自己的投稿了。', b.user);
+        } else {
+          fail(b.error || ('验证失败（HTTP ' + r.status + '）'));
+        }
+      }).catch(function (e) { fail('网络错误：' + (e.message || e)); });
+
+    } else if (changeToken) {
+      post('/api/auth/confirm-email-change', { token: changeToken }).then(function (r) {
+        var b = r.body || {};
+        if (b.ok) {
+          var u = HSLAccount.current();
+          ok('登录邮箱已经改成 ' + (b.user ? b.user.email : '新邮箱') + '，下次请用新邮箱登录。', b.user || u);
+        } else {
+          fail(b.error || ('确认失败（HTTP ' + r.status + '）'));
+        }
+      }).catch(function (e) { fail('网络错误：' + (e.message || e)); });
+
+    } else {
+      fail('链接里没有验证参数。请从邮件里点开完整的链接，或者在登录页点「重新发验证邮件」。');
+    }
+  })();
+  </script>
+</body>
+</html>

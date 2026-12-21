@@ -1,0 +1,22 @@
+﻿# 依赖
+node_modules/
+.wrangler/
+worker/.wrangler/
+
+# 本地密钥（千万别提交）
+.dev.vars
+worker/.dev.vars
+.env
+.env.*
+
+# 打包产物 / 临时文件
+.dryrun/
+worker/.dryrun/
+dist/
+*.log
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

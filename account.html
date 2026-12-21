@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>HorizonSimLabs - 我的账号</title>
+  <link rel="icon" href="./HorizonSimLabs.png" type="image/png">
+  <link rel="stylesheet" href="./assets/hsl-account.css">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #0f172a; color: #e2e8f0; min-height: 100vh;
+      background-image: radial-gradient(circle at 15% -10%, #1e293b 0%, #0f172a 55%);
+      font: 14px/1.7 -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      padding: 84px 16px 60px;
+    }
+    .wrap { max-width: 900px; margin: 0 auto; }
+    .page-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 22px; }
+    .page-head h1 { font-size: 24px; color: #fff; }
+    .page-head a { color: #94a3b8; text-decoration: none; font-size: 13px; padding: 8px 14px; border: 1px solid rgba(255,255,255,0.18); border-radius: 8px; }
+    .page-head a:hover { color: #fff; background: rgba(255,255,255,0.08); }
+
+    .card { background: #16233b; border: 1px solid rgba(255,255,255,0.1); border-radius: 14px; padding: 22px 24px; margin-bottom: 18px; }
+    .card h2 { font-size: 16px; color: #fff; margin-bottom: 4px; }
+    .card .desc { font-size: 12.5px; color: #8496b6; margin-bottom: 16px; }
+
+    .profile-top { display: flex; align-items: center; gap: 16px; margin-bottom: 18px; flex-wrap: wrap; }
+    .avatar {
+      width: 64px; height: 64px; border-radius: 50%; flex: none;
+      display: flex; align-items: center; justify-content: center;
+      background: linear-gradient(120deg, #3b82f6, #6366f1);
+      color: #fff; font-size: 24px; font-weight: 700;
+      border: 2px solid rgba(255,255,255,0.15); overflow: hidden;
+    }
+    .avatar img { width: 100%; height: 100%; object-fit: cover; }
+    .profile-meta { flex: 1; min-width: 200px; }
+    .profile-meta .name { font-size: 17px; font-weight: 700; color: #fff; }
+    .profile-meta .mail { font-size: 12.5px; color: #8496b6; word-break: break-all; }
+    .badge { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid; margin-left: 6px; vertical-align: middle; }
+    .badge.ok { color: #25b25f; border-color: rgba(37,178,95,0.5); }
+    .badge.warn { color: #d99b1e; border-color: rgba(217,155,30,0.5); }
+    .badge.admin { color: #a78bfa; border-color: rgba(167,139,250,0.5); }
+
+    .field { margin-bottom: 14px; }
+    .field > label { display: block; font-size: 12px; color: #94a3b8; margin-bottom: 6px; }
+    .field input, .field textarea {
+      width: 100%; padding: 10px 12px; font: inherit; font-size: 14px; color: #e2e8f0;
+      background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 10px; outline: none;
+    }
+    .field input:focus, .field textarea:focus { border-color: #3b82f6; }
+    .field textarea { min-height: 70px; resize: vertical; }
+    .field .hint { font-size: 11.5px; color: #64748b; margin-top: 5px; }
+    .row { display: flex; gap: 12px; flex-wrap: wrap; }
+    .row .field { flex: 1; min-width: 180px; }
+
+    .btn {
+      font: inherit; font-size: 13px; font-weight: 600; padding: 10px 20px;
+      border-radius: 10px; cursor: pointer; border: 1px solid rgba(255,255,255,0.15);
+      background: rgba(255,255,255,0.06); color: #e2e8f0; transition: 0.2s;
+    }
+    .btn:hover { background: rgba(255,255,255,0.12); }
+    .btn.primary { background: linear-gradient(120deg, #3b82f6, #6366f1); border-color: transparent; color: #fff; }
+    .btn.primary:hover { filter: brightness(1.1); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .msg { display: none; margin: 12px 0; padding: 10px 14px; border-radius: 10px; font-size: 12.5px; }
+    .msg.is-err { display: block; background: rgba(248,113,113,0.12); border: 1px solid rgba(248,113,113,0.45); color: #fca5a5; }
+    .msg.is-ok { display: block; background: rgba(52,211,153,0.12); border: 1px solid rgba(52,211,153,0.45); color: #6ee7b7; }
+
+    .sub-list { display: flex; flex-direction: column; gap: 10px; }
+    .sub-item { border: 1px solid rgba(255,255,255,0.1); border-radius: 12px; padding: 14px 16px; background: rgba(15,23,42,0.5); }
+    .sub-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+    .sub-name { font-size: 14.5px; font-weight: 700; color: #fff; }
+    .tag { font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.15); color: #94a3b8; }
+    .tag.pending { color: #d99b1e; border-color: rgba(217,155,30,0.45); }
+    .tag.approved { color: #25b25f; border-color: rgba(37,178,95,0.45); }
+    .tag.rejected { color: #e5484d; border-color: rgba(229,72,77,0.45); }
+    .sub-meta { font-size: 12.5px; color: #94a3b8; }
+    .sub-note { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: rgba(217,155,30,0.1); border: 1px solid rgba(217,155,30,0.3); font-size: 12.5px; color: #e8c88a; }
+    .empty { text-align: center; color: #64748b; padding: 26px 0; font-size: 13px; }
+    .tabs { display: flex; gap: 6px; background: rgba(15,23,42,0.8); border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 4px; margin-bottom: 16px; width: fit-content; }
+    .tabs button { font: inherit; font-size: 12.5px; padding: 6px 14px; border-radius: 8px; border: none; background: transparent; color: #94a3b8; cursor: pointer; }
+    .tabs button.on { background: #22304f; color: #fff; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="page-head">
+      <h1>我的账号</h1>
+      <a href="./index.html">← 返回主页</a>
+    </div>
+
+    <!-- 未登录 -->
+    <div class="card" id="guest" style="display:none;text-align:center;padding:40px 24px">
+      <p style="color:#94a3b8;margin-bottom:18px">你还没有登录。登录之后就能看到自己的投稿，上传资源时也会自动带上作者名。</p>
+      <button class="btn primary" onclick="HSLAccount.open('signin')">登录</button>
+      <button class="btn" onclick="HSLAccount.open('signup')" style="margin-left:10px">注册</button>
+    </div>
+
+    <!-- 个人信息 -->
+    <div class="card" id="profileCard" style="display:none">
+      <div class="profile-top">
+        <div class="avatar" id="avatar"></div>
+        <div class="profile-meta">
+          <div class="name" id="displayNameTop">-</div>
+          <div class="mail" id="emailTop">-</div>
+        </div>
+      </div>
+      <div class="msg" id="profileMsg"></div>
+      <div class="row">
+        <div class="field">
+          <label for="p-display">昵称</label>
+          <input id="p-display" maxlength="24" placeholder="显示在站内的名字">
+        </div>
+        <div class="field">
+          <label for="p-author">作者名</label>
+          <input id="p-author" maxlength="30" placeholder="投稿时自动署这个名">
+          <div class="hint">不能和别人重名。改了之后，你已有的投稿会一起改成新名字。</div>
+        </div>
+      </div>
+      <div class="field">
+        <label for="p-bio">简介（可选）</label>
+        <textarea id="p-bio" maxlength="200" placeholder="简单介绍一下自己，比如擅长做哪个国家的机场"></textarea>
+      </div>
+      <button class="btn primary" id="saveProfile">保存资料</button>
+    </div>
+
+    <!-- 我的投稿 -->
+    <div class="card" id="subsCard" style="display:none">
+      <h2>我的投稿</h2>
+      <div class="desc">通过审核的会出现在对应列表里；被拒绝的会附上审核备注。</div>
+      <div class="tabs" id="subTabs">
+        <button data-k="all" class="on">全部</button>
+        <button data-k="landscape">地景</button>
+        <button data-k="item">飞机 / 建筑</button>
+      </div>
+      <div class="sub-list" id="subList"></div>
+    </div>
+
+    <!-- 修改密码 -->
+    <div class="card" id="pwCard" style="display:none">
+      <h2>修改密码</h2>
+      <div class="desc">改完之后，其它设备上的登录会自动退出。</div>
+      <div class="msg" id="pwMsg"></div>
+      <div class="field">
+        <label for="pw-current">当前密码</label>
+        <input id="pw-current" type="password" autocomplete="current-password">
+      </div>
+      <div class="row">
+        <div class="field">
+          <label for="pw-new">新密码</label>
+          <input id="pw-new" type="password" autocomplete="new-password" placeholder="至少 8 位，含字母和数字">
+        </div>
+        <div class="field">
+          <label for="pw-new2">确认新密码</label>
+          <input id="pw-new2" type="password" autocomplete="new-password">
+        </div>
+      </div>
+      <button class="btn primary" id="savePw">修改密码</button>
+    </div>
+
+    <!-- 修改邮箱 -->
+    <div class="card" id="emailCard" style="display:none">
+      <h2>修改登录邮箱</h2>
+      <div class="desc">需要验证当前密码；提交后要再去新邮箱点一下确认链接才会生效。</div>
+      <div class="msg" id="emailMsg"></div>
+      <div class="row">
+        <div class="field">
+          <label for="em-new">新邮箱</label>
+          <input id="em-new" type="email" placeholder="new@example.com">
+        </div>
+        <div class="field">
+          <label for="em-pw">当前密码</label>
+          <input id="em-pw" type="password" autocomplete="current-password">
+        </div>
+      </div>
+      <button class="btn primary" id="saveEmail">发送确认邮件</button>
+    </div>
+
+    <!-- 管理员入口 -->
+    <div class="card" id="adminCard" style="display:none">
+      <h2>管理员</h2>
+      <div class="desc">当前账号是管理员，可以去审核投稿、管理用户。</div>
+      <a class="btn" href="https://scenery.horizonsimlabs.dpdns.org/admin" target="_blank" rel="noopener" style="text-decoration:none;display:inline-block">打开审核后台</a>
+    </div>
+  </div>
+
+  <script src="./assets/hsl-account.js"></script>
+  <script>
+  (function () {
+    var API = window.HSL_API_BASE || 'https://scenery.horizonsimlabs.dpdns.org';
+    var user = null;
+    var allSubs = { landscapes: [], items: [] };
+    var subFilter = 'all';
+
+    function $(id) { return document.getElementById(id); }
+    function esc(s) {
+      return String(s === null || s === undefined ? '' : s)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+    function msg(id, text, ok) {
+      var el = $(id);
+      if (!text) { el.className = 'msg'; el.textContent = ''; return; }
+      el.className = 'msg ' + (ok ? 'is-ok' : 'is-err');
+      el.textContent = text;
+    }
+    function api(path, opts) {
+      return HSLAccount.request(path, opts);
+    }
+
+    function render(user) {
+      var isIn = !!user;
+      $('guest').style.display = isIn ? 'none' : '';
+      ['profileCard', 'subsCard', 'pwCard', 'emailCard'].forEach(function (id) {
+        $(id).style.display = isIn ? '' : 'none';
+      });
+      $('adminCard').style.display = isIn && user.role === 'admin' ? '' : 'none';
+      if (!isIn) return;
+
+      $('displayNameTop').innerHTML = esc(user.displayName) +
+        (user.role === 'admin' ? '<span class="badge admin">管理员</span>' : '') +
+        (user.emailVerified ? '<span class="badge ok">已验证</span>' : '<span class="badge warn">待验证</span>');
+      $('emailTop').textContent = user.email;
+
+      var initial = String(user.authorName || user.displayName || '?').slice(0, 1).toUpperCase();
+      $('avatar').innerHTML = user.avatarUrl
+        ? '<img src="' + esc(user.avatarUrl) + '" alt="">'
+        : esc(initial);
+
+      $('p-display').value = user.displayName || '';
+      $('p-author').value = user.authorName || '';
+      $('p-bio').value = user.bio || '';
+
+      loadSubs();
+    }
+
+    function loadSubs() {
+      api('/api/my/submissions').then(function (r) {
+        if (HSLAccount.handleAuthError(r)) return;
+        if (!r.body || !r.body.ok) { $('subList').innerHTML = '<div class="empty">' + esc((r.body && r.body.error) || '加载失败') + '</div>'; return; }
+        allSubs.landscapes = r.body.landscapes || [];
+        allSubs.items = r.body.items || [];
+        renderSubs();
+      }).catch(function (e) {
+        $('subList').innerHTML = '<div class="empty">网络错误：' + esc(e.message || e) + '</div>';
+      });
+    }
+
+    var STATUS_TEXT = { pending: '待审核', approved: '已通过', rejected: '已拒绝' };
+    var KIND_TEXT = { skin: '涂装', function: '功能', sound: '音效', building: '建筑', landscape: '地景' };
+
+    function renderSubs() {
+      var rows = [];
+      if (subFilter === 'all' || subFilter === 'landscape') {
+        allSubs.landscapes.forEach(function (s) {
+          rows.push({ kind: 'landscape', name: s.name, status: s.status, note: s.reviewNote, time: s.createdAt });
+        });
+      }
+      if (subFilter === 'all' || subFilter === 'item') {
+        allSubs.items.forEach(function (s) {
+          rows.push({ kind: s.kind, name: s.name, status: s.status, note: s.reviewNote, time: s.createdAt });
+        });
+      }
+
+      if (!rows.length) {
+        $('subList').innerHTML = '<div class="empty">这里还没有投稿。上传的资源提交后会先进入审核队列。</div>';
+        return;
+      }
+
+      $('subList').innerHTML = rows.map(function (r) {
+        return '<div class="sub-item">' +
+          '<div class="sub-head">' +
+            '<span class="sub-name">' + esc(r.name || '（未命名）') + '</span>' +
+            '<span class="tag">' + esc(KIND_TEXT[r.kind] || r.kind) + '</span>' +
+            '<span class="tag ' + esc(r.status) + '">' + esc(STATUS_TEXT[r.status] || r.status) + '</span>' +
+          '</div>' +
+          '<div class="sub-meta">提交时间：' + esc(r.time || '-') + '</div>' +
+          (r.note ? '<div class="sub-note">审核备注：' + esc(r.note) + '</div>' : '') +
+        '</div>';
+      }).join('');
+    }
+
+    /* ---------------- 事件 ---------------- */
+
+    $('saveProfile').addEventListener('click', function () {
+      var btn = this;
+      btn.disabled = true; btn.textContent = '保存中…';
+      msg('profileMsg', '');
+      api('/api/auth/profile', {
+        method: 'PATCH',
+        body: {
+          displayName: $('p-display').value.trim(),
+          authorName: $('p-author').value.trim(),
+          bio: $('p-bio').value.trim(),
+        },
+      }).then(function (r) {
+        btn.disabled = false; btn.textContent = '保存资料';
+        if (HSLAccount.handleAuthError(r)) return;
+        var b = r.body || {};
+        if (b.ok) {
+          msg('profileMsg', b.message || '已保存', true);
+          HSLAccount.adoptSession(HSLAccount.token(), b.user);
+          user = b.user;
+          render(user);
+        } else {
+          msg('profileMsg', b.error || '保存失败', false);
+        }
+      }).catch(function (e) {
+        btn.disabled = false; btn.textContent = '保存资料';
+        msg('profileMsg', '网络错误：' + (e.message || e), false);
+      });
+    });
+
+    $('savePw').addEventListener('click', function () {
+      var cur = $('pw-current').value;
+      var n1 = $('pw-new').value;
+      var n2 = $('pw-new2').value;
+      msg('pwMsg', '');
+      if (!cur) { msg('pwMsg', '请填写当前密码', false); return; }
+      if (n1.length < 8) { msg('pwMsg', '新密码至少要 8 位', false); return; }
+      if (n1 !== n2) { msg('pwMsg', '两次输入的新密码不一样', false); return; }
+
+      var btn = this;
+      btn.disabled = true; btn.textContent = '提交中…';
+      api('/api/auth/change-password', { method: 'POST', body: { currentPassword: cur, newPassword: n1 } })
+        .then(function (r) {
+          btn.disabled = false; btn.textContent = '修改密码';
+          if (HSLAccount.handleAuthError(r)) return;
+          var b = r.body || {};
+          if (b.ok) {
+            msg('pwMsg', b.message || '密码已修改', true);
+            $('pw-current').value = ''; $('pw-new').value = ''; $('pw-new2').value = '';
+          } else {
+            msg('pwMsg', b.error || '修改失败', false);
+          }
+        }).catch(function (e) {
+          btn.disabled = false; btn.textContent = '修改密码';
+          msg('pwMsg', '网络错误：' + (e.message || e), false);
+        });
+    });
+
+    $('saveEmail').addEventListener('click', function () {
+      var em = $('em-new').value.trim();
+      var pw = $('em-pw').value;
+      msg('emailMsg', '');
+      if (!em) { msg('emailMsg', '请填写新邮箱', false); return; }
+      if (!pw) { msg('emailMsg', '请填写当前密码', false); return; }
+
+      var btn = this;
+      btn.disabled = true; btn.textContent = '发送中…';
+      api('/api/auth/change-email', { method: 'POST', body: { newEmail: em, password: pw } })
+        .then(function (r) {
+          btn.disabled = false; btn.textContent = '发送确认邮件';
+          if (HSLAccount.handleAuthError(r)) return;
+          var b = r.body || {};
+          if (b.ok) {
+            msg('emailMsg', b.message || '确认邮件已发出', true);
+            $('em-pw').value = '';
+          } else {
+            msg('emailMsg', b.error || '提交失败', false);
+          }
+        }).catch(function (e) {
+          btn.disabled = false; btn.textContent = '发送确认邮件';
+          msg('emailMsg', '网络错误：' + (e.message || e), false);
+        });
+    });
+
+    $('subTabs').addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-k]');
+      if (!b) return;
+      subFilter = b.getAttribute('data-k');
+      var all = $('subTabs').querySelectorAll('button');
+      for (var i = 0; i < all.length; i++) all[i].classList.toggle('on', all[i] === b);
+      renderSubs();
+    });
+
+    /* ---------------- 启动 ---------------- */
+
+    HSLAccount.init({ apiBase: API, accountUrl: './account.html' });
+    HSLAccount.onChange(function (u) { user = u; render(u); });
+
+    // init 里的 /me 请求是异步的，这里同步用缓存先渲染一次，避免白屏
+    user = HSLAccount.current();
+    render(user);
+  })();
+  </script>
+</body>
+</html>

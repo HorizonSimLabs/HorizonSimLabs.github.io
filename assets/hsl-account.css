@@ -1,0 +1,210 @@
+/* ============================================================
+ * 账号系统样式：右上角用户栏 + 登录/注册弹窗 + 提示条
+ * 和站点深色主题保持一致，全站共用
+ * ============================================================ */
+
+/* ---------------- 右上角用户栏 ---------------- */
+.hsl-account-slot {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  z-index: 300;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+}
+
+/* 页面自己有右上角东西时（比如公告栏），把用户栏往下挪 */
+.hsl-account-slot.has-offset { top: 20px; }
+
+.hsl-acc-btn {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 9px 16px;
+  border-radius: 10px;
+  cursor: pointer;
+  color: #e2e8f0;
+  background: rgba(30, 41, 59, 0.85);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  transition: all 0.2s ease;
+}
+.hsl-acc-btn:hover { background: rgba(51, 65, 85, 0.95); border-color: rgba(255,255,255,0.28); }
+.hsl-acc-btn.primary {
+  background: linear-gradient(120deg, #3b82f6, #6366f1);
+  border-color: transparent;
+  color: #fff;
+}
+.hsl-acc-btn.primary:hover { filter: brightness(1.1); }
+
+.hsl-acc-me {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 6px 6px;
+  border-radius: 999px;
+  cursor: pointer;
+  background: rgba(30, 41, 59, 0.85);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  transition: all 0.2s ease;
+  user-select: none;
+}
+.hsl-acc-me:hover { border-color: rgba(255,255,255,0.3); }
+.hsl-acc-avatar {
+  width: 26px; height: 26px; border-radius: 50%;
+  object-fit: cover; display: block; flex: none;
+}
+.hsl-acc-avatar-txt {
+  display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(120deg, #3b82f6, #6366f1);
+  color: #fff; font-size: 13px; font-weight: 700;
+}
+.hsl-acc-name { font-size: 13px; font-weight: 600; color: #e2e8f0; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hsl-acc-caret { font-size: 10px; color: #94a3b8; }
+
+.hsl-acc-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  min-width: 220px;
+  background: #16233b;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+  padding: 6px;
+}
+.hsl-acc-menu[hidden] { display: none; }
+.hsl-acc-menu-head { padding: 10px 12px 8px; border-bottom: 1px solid rgba(255,255,255,0.08); margin-bottom: 6px; }
+.hsl-acc-menu-name { font-size: 13px; font-weight: 700; color: #fff; }
+.hsl-acc-menu-mail { font-size: 11px; color: #8496b6; margin-top: 2px; word-break: break-all; }
+.hsl-acc-menu-item {
+  display: block; width: 100%; text-align: left;
+  padding: 9px 12px; border: none; border-radius: 8px;
+  font: inherit; font-size: 13px; color: #dbe4f5;
+  background: transparent; cursor: pointer; text-decoration: none;
+}
+.hsl-acc-menu-item:hover { background: rgba(59, 130, 246, 0.18); }
+.hsl-acc-menu-item.danger { color: #ff9a9d; }
+.hsl-acc-menu-item.danger:hover { background: rgba(229, 72, 77, 0.16); }
+
+/* ---------------- 弹窗 ---------------- */
+.hsl-acc-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  overflow-y: auto;
+  background: rgba(2, 6, 23, 0.74);
+  backdrop-filter: blur(5px);
+  font: 14px/1.6 -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+}
+.hsl-acc-mask.is-open { display: flex; }
+
+.hsl-acc-modal {
+  position: relative;
+  width: 100%;
+  max-width: 420px;
+  background: #16233b;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 16px;
+  padding: 28px 26px 22px;
+  box-shadow: 0 26px 70px rgba(0, 0, 0, 0.55);
+  animation: hslAccIn 0.2s ease;
+  color: #e2e8f0;
+}
+@keyframes hslAccIn { from { opacity: 0; transform: translateY(12px) scale(0.98); } to { opacity: 1; transform: none; } }
+
+.hsl-acc-modal h3 { margin: 0 0 6px; font-size: 20px; color: #fff; }
+.hsl-acc-sub { margin: 0 0 18px; font-size: 12.5px; line-height: 1.6; color: #94a3b8; }
+.hsl-acc-x {
+  position: absolute; top: 12px; right: 12px;
+  width: 30px; height: 30px; border-radius: 8px;
+  border: none; background: transparent; color: #94a3b8;
+  font-size: 20px; line-height: 1; cursor: pointer;
+}
+.hsl-acc-x:hover { background: rgba(255,255,255,0.08); color: #fff; }
+
+.hsl-acc-label {
+  display: block; font-size: 12px; color: #94a3b8;
+  margin: 12px 0 6px; letter-spacing: 0.3px;
+}
+.hsl-acc-req { color: #f87171; margin-left: 2px; }
+.hsl-acc-input {
+  width: 100%; padding: 10px 12px;
+  font: inherit; font-size: 14px; color: #e2e8f0;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px; outline: none;
+  transition: border-color 0.2s;
+}
+.hsl-acc-input:focus { border-color: #3b82f6; }
+.hsl-acc-hint { font-size: 11px; color: #64748b; margin-top: 5px; line-height: 1.5; }
+
+.hsl-acc-submit {
+  width: 100%; margin-top: 18px; padding: 12px;
+  font: inherit; font-size: 15px; font-weight: 700; color: #fff;
+  background: linear-gradient(120deg, #3b82f6, #6366f1);
+  border: none; border-radius: 10px; cursor: pointer;
+  transition: filter 0.2s;
+}
+.hsl-acc-submit:hover { filter: brightness(1.1); }
+.hsl-acc-submit:disabled { opacity: 0.6; cursor: not-allowed; filter: none; }
+
+.hsl-acc-row-between { display: flex; justify-content: flex-end; margin-top: 10px; }
+.hsl-acc-link {
+  background: none; border: none; padding: 0;
+  font: inherit; font-size: 12.5px; color: #7ea8ff;
+  cursor: pointer; text-decoration: none;
+}
+.hsl-acc-link:hover { text-decoration: underline; }
+.hsl-acc-foot { margin-top: 16px; text-align: center; font-size: 12.5px; color: #8496b6; }
+
+.hsl-acc-msg { display: none; margin: 12px 0 4px; padding: 10px 12px; border-radius: 10px; font-size: 12.5px; line-height: 1.6; }
+.hsl-acc-msg.is-err { display: block; background: rgba(248, 113, 113, 0.12); border: 1px solid rgba(248, 113, 113, 0.45); color: #fca5a5; }
+.hsl-acc-msg.is-ok { display: block; background: rgba(52, 211, 153, 0.12); border: 1px solid rgba(52, 211, 153, 0.45); color: #6ee7b7; }
+
+/* ---------------- 提示条 ---------------- */
+.hsl-acc-toast {
+  position: fixed; left: 50%; top: 24px; z-index: 1000;
+  transform: translate(-50%, -16px);
+  max-width: min(92vw, 460px);
+  padding: 12px 20px; border-radius: 12px;
+  font: 14px/1.6 -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  color: #6ee7b7;
+  background: rgba(16, 34, 30, 0.97);
+  border: 1px solid rgba(52, 211, 153, 0.5);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+  opacity: 0; pointer-events: none;
+  transition: opacity 0.3s ease, transform 0.3s cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+.hsl-acc-toast.show { opacity: 1; transform: translate(-50%, 0); }
+.hsl-acc-toast.is-err {
+  color: #fca5a5;
+  background: rgba(40, 16, 20, 0.97);
+  border-color: rgba(248, 113, 113, 0.5);
+}
+
+/* 页面里如果有自己的右上角按钮（比如地图页的语言切换），
+   用 body { --hsl-lang-right: 236px } 之类的变量把它挪到账号栏左边。
+   默认值保证即使页面没写也不会叠在一起。 */
+:root { --hsl-lang-right: 236px; }
+
+/* ---------------- 移动端 ---------------- */
+@media (max-width: 768px) {
+  .hsl-account-slot { top: 12px; right: 12px; }
+  .hsl-acc-btn { padding: 8px 12px; font-size: 12px; }
+  .hsl-acc-name { display: none; }
+  .hsl-acc-me { padding: 4px; }
+  .hsl-acc-modal { padding: 24px 18px 20px; }
+  .hsl-acc-mask { align-items: flex-start; padding: 16px 12px; }
+  /* 手机上右上角放不下两个按钮，语言按钮改到账号栏下面 */
+  body { --hsl-lang-right: 15px; }
+  #lang-btn { top: 62px !important; }
+}

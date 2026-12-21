@@ -1,0 +1,970 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="referrer" content="no-referrer" />
+  <title>中国地景 - HorizonSimLabs</title>
+  <link rel="icon" href="../HorizonSimLabs.png" type="image/png">
+    <script src="../assets/echarts.min.js"></script>
+  <script>
+    // 站内 echarts 加载失败（文件缺失/被拦截）时再退回公共 CDN
+    if (typeof echarts === 'undefined') {
+      document.write('<script src="https://unpkg.com/echarts@5.5.0/dist/echarts.min.js"><\/script>');
+      document.write('<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"><\/script>');
+    }
+  </script>
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #f5f7fa; overflow: hidden; font-family: system-ui, sans-serif; }
+    #map { width: 100%; height: 100%; }
+    /* 卡片外观统一交给 ../assets/scenery.css（深/浅色主题自动适配） */
+    #my-tooltip { white-space: nowrap; }
+    #my-tooltip .my-link { text-decoration: none; }
+    #my-tooltip .my-link:hover { text-decoration: underline; }
+    
+    .ui-btn {
+      position: fixed; top: 15px; padding: 8px 16px; background: rgba(15, 23, 42, 0.8); color: white;
+      border: 1px solid rgba(255,255,255,0.2); border-radius: 6px; cursor: pointer; font-size: 14px; 
+      box-shadow: 0 4px 12px rgba(0,0,0,0.2); z-index: 9999; text-decoration: none;
+      backdrop-filter: blur(10px); transition: 0.3s;
+    }
+    .ui-btn:hover { background: #3b82f6; border-color: #3b82f6; }
+    #back-btn { left: 15px; display: none; }
+    #lang-btn { right: var(--hsl-lang-right, 236px); background: #10b981; border-color: #10b981; }
+    #lang-btn:hover { background: #059669; }
+    /* 手机端保持与桌面一致的卡片观感，仅收窄最大宽度 */
+    @media (max-width: 768px) { #my-tooltip { max-width: calc(100vw - 20px); } }
+    /* ★ 手机端卡片固定贴在底部，不能被地图手势滑动带走 */
+    #my-tooltip { touch-action: pan-y; }
+  
+    /* ===== 悬停信息卡片：与 scenery.html 的 ECharts 悬停气泡完全一致 ===== */
+    #my-tooltip {
+      position: fixed; left: 0; top: 0; z-index: 9999999; display: none;
+      width: max-content; max-width: min(320px, calc(100vw - 24px));
+      max-height: min(70vh, 520px); overflow-y: auto; overscroll-behavior: contain;
+      padding: 5px 8px 10px; box-sizing: border-box;
+      background: #fff; color: #666;
+      border: 1px solid #666; border-radius: 4px;
+      box-shadow: 1px 2px 10px rgba(0, 0, 0, .2);
+      font-family: system-ui, sans-serif; font-size: 14px;
+      line-height: 1.5; white-space: normal; text-align: left;
+      touch-action: pan-y;
+    }
+    #my-tooltip .tip-title { font-weight: bold; font-size: 14px; color: #666; margin-bottom: 0; }
+    #my-tooltip .tip-sub { font-size: 12px; color: #999; }
+    #my-tooltip .tip-plain { color: #666; }
+    #my-tooltip .tip-row { color: #666; }
+    #my-tooltip .tip-row .lv { color: #999; margin-right: 4px; }
+    #my-tooltip .tip-row--indent { padding-left: 8px; }
+    #my-tooltip .tip-none { color: #999; }
+    #my-tooltip .tip-remark { color: #666; }
+    #my-tooltip .tip-hr,
+    #my-tooltip hr { border: none; border-top: 1px dashed #d9d9d9; margin: 4px 0; }
+    #my-tooltip .tip-index {
+      display: inline-block; margin-bottom: 2px; padding: 0 5px; border-radius: 3px;
+      background: #f2f2f2; color: #666; font-size: 12px;
+    }
+    #my-tooltip .tip-item--sep { margin-top: 5px; padding-top: 5px; border-top: 1px dashed #d9d9d9; }
+    #my-tooltip .tip-sec--sep { margin-top: 5px; padding-top: 5px; border-top: 1px dashed #d9d9d9; }
+    #my-tooltip .my-link { color: #1890ff; text-decoration: none; }
+    #my-tooltip .my-link:hover { text-decoration: underline; }
+  </style>
+  <link rel="stylesheet" href="../assets/hsl-account.css">
+</head>
+<body>
+  <button id="back-btn" class="ui-btn">← 返回全国</button>
+  <div class="hsl-account-slot" id="hsl-account-slot"></div>
+  <button id="lang-btn" class="ui-btn">Switch to English</button>
+  
+  <div id="map"></div>
+  <!-- 加载中的提示（之前引用了这个 id 但页面上根本没有，出错时用户完全看不到原因） -->
+  <div id="loading-tip" style="display:flex;">正在加载中国地图…</div>
+  <div id="my-tooltip"></div>
+
+  <script>
+    const tooltipEl = document.getElementById('my-tooltip');
+    const backBtn = document.getElementById('back-btn');
+    // ★ 只按 UA 判定手机：用 'ontouchstart' in window 会把触屏笔记本误判成手机
+    const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+
+    // 加载提示做成浅色胶囊，保证任何背景上都看得见
+    (function () {
+      try {
+        var tip = document.getElementById('loading-tip');
+        if (!tip) return;
+        tip.style.position = 'fixed';
+        tip.style.left = '50%';
+        tip.style.top = '50%';
+        tip.style.transform = 'translate(-50%, -50%)';
+        tip.style.zIndex = '9998';
+        tip.style.minWidth = '180px';
+        tip.style.padding = '14px 22px';
+        tip.style.boxSizing = 'border-box';
+        tip.style.textAlign = 'center';
+        tip.style.background = 'rgba(255, 255, 255, .96)';
+        tip.style.color = '#101a2c';
+        tip.style.border = '1px solid #cfd8e6';
+        tip.style.borderRadius = '14px';
+        tip.style.boxShadow = '0 12px 32px rgba(15, 23, 42, .18)';
+        tip.style.fontSize = '15px';
+        tip.style.lineHeight = '1.6';
+      } catch (e) { }
+    })();
+
+    // 鼠标/手指当前位置（卡片定位兜底）
+    const lastPointer = { x: 200, y: 200, clientX: 200, clientY: 200 };
+    window.addEventListener('mousemove', function (e) { lastPointer.x = lastPointer.clientX = e.clientX; lastPointer.y = lastPointer.clientY = e.clientY; }, { passive: true });
+    window.addEventListener('touchstart', function (e) { const t = e.touches && e.touches[0]; if (t) { lastPointer.x = lastPointer.clientX = t.clientX; lastPointer.y = lastPointer.clientY = t.clientY; } }, { passive: true });
+    window.addEventListener('touchmove', function (e) { const t = e.touches && e.touches[0]; if (t) { lastPointer.x = lastPointer.clientX = t.clientX; lastPointer.y = lastPointer.clientY = t.clientY; } }, { passive: true });
+
+    // ==================== 悬停卡片 ====================
+    let hoverAnchor = null;
+    function rememberMouse(x, y) {
+      if (!isFinite(x) || !isFinite(y)) return;
+      hoverAnchor = { x: x, y: y };
+    }
+    function placeTooltipAt() {
+      let cx = null, cy = null;
+      if (hoverAnchor) { cx = hoverAnchor.x; cy = hoverAnchor.y; }
+      if (cx === null && lastPointer) { cx = lastPointer.clientX || lastPointer.x; cy = lastPointer.clientY || lastPointer.y; }
+      if (!isFinite(cx) || !isFinite(cy)) { cx = window.innerWidth / 2; cy = window.innerHeight / 2; }
+      tooltipEl.style.display = 'block';
+      tooltipEl.style.transform = 'none';
+      tooltipEl.style.bottom = 'auto';
+      const w = tooltipEl.offsetWidth || 360;
+      const h = tooltipEl.offsetHeight || 200;
+      const gap = 10;
+      let x = cx + 24;
+      if (x + w > window.innerWidth - 8) x = cx - w - 24;
+      if (x < 8) x = Math.max(8, Math.min(cx - w / 2, window.innerWidth - w - 8));
+      let y = cy - h / 2;
+      if (y < 64) y = 64;
+      if (y + h > window.innerHeight - gap) y = window.innerHeight - h - gap;
+      if (y < gap) y = gap;
+      tooltipEl.style.left = x + 'px';
+      tooltipEl.style.top = y + 'px';
+    }
+
+    // ★ 鼠标从区块挪向卡片时会路过空白处，这段时间不能关卡片
+    let hideTimer = null;
+    let isOverBox = false;
+    let currentHoverName = null;
+    let lastInsideAt = 0;
+    const HIDE_DELAY_MS = 400;
+    function hideTooltipNow() {
+      clearTimeout(hideTimer); hideTimer = null;
+      tooltipEl.style.display = 'none';
+      currentHoverName = null;
+      tooltipEl.__areaName = '';
+    }
+    function scheduleHide() {
+      if (hideTimer) return;
+      hideTimer = setTimeout(function () {
+        hideTimer = null;
+        if (isOverBox) return;
+        hideTooltipNow();
+      }, HIDE_DELAY_MS);
+    }
+    function keepTooltip() {
+      clearTimeout(hideTimer); hideTimer = null;
+      lastInsideAt = Date.now();
+    }
+    function normAreaName(n) { return String(n == null ? '' : n).replace(/\s+/g, '').replace(/\u3000/g, '').normalize ? String(n == null ? '' : n).replace(/\s+/g, '').replace(/\u3000/g, '').normalize('NFC') : String(n == null ? '' : n).replace(/\s+/g, ''); }
+    function buildHoverIndex() {
+      const idx = {};
+      for (let k in provinceDataMap) {
+        idx[normAreaName(k)] = provinceDataMap[k];
+      }
+      return idx;
+    }
+
+    let currentLang = 'zh';
+    const i18n = {
+      zh: {
+        back: "← 返回全国", backList: "← 返回全球", author: "作者：", download: "下载方式：",
+        free: "免费版", paid: "付费版", remark: "备注：", noLink: "无", clickDownload: "点击下载", unknown: "未知",
+        langBtn: "Switch to English"
+      },
+      en: {
+        back: "← Back to China", backList: "← Back to World", author: "Author: ", download: "Download: ",
+        free: "Free Version", paid: "Paid Version", remark: "Remark: ", noLink: "None", clickDownload: "Download", unknown: "Unknown",
+        langBtn: "切换到中文"
+      }
+    };
+
+    // 全量中英翻译字典
+    const nameTranslation = {
+      '北京': 'Beijing', '天津': 'Tianjin', '上海': 'Shanghai', '重庆': 'Chongqing',
+      '河北': 'Hebei', '山西': 'Shanxi', '辽宁': 'Liaoning', '吉林': 'Jilin', '黑龙江': 'Heilongjiang',
+      '江苏': 'Jiangsu', '浙江': 'Zhejiang', '安徽': 'Anhui', '福建': 'Fujian', '江西': 'Jiangxi',
+      '山东': 'Shandong', '河南': 'Henan', '湖北': 'Hubei', '湖南': 'Hunan', '广东': 'Guangdong',
+      '海南': 'Hainan', '四川': 'Sichuan', '贵州': 'Guizhou', '云南': 'Yunnan', '陕西': 'Shaanxi',
+      '甘肃': 'Gansu', '青海': 'Qinghai', '台湾': 'Taiwan', '内蒙古': 'Inner Mongolia', '广西': 'Guangxi',
+      '西藏': 'Tibet', '宁夏': 'Ningxia', '新疆': 'Xinjiang', '香港': 'Hong Kong', '澳门': 'Macau',
+      '石家庄': 'Shijiazhuang', '唐山': 'Tangshan', '秦皇岛': 'Qinhuangdao', '邯郸': 'Handan', '邢台': 'Xingtai', 
+      '保定': 'Baoding', '张家口': 'Zhangjiakou', '承德': 'Chengde', '沧州': 'Cangzhou', '廊坊': 'Langfang', '衡水': 'Hengshui',
+      '太原': 'Taiyuan', '大同': 'Datong', '阳泉': 'Yangquan', '长治': 'Changzhi', '晋城': 'Jincheng', 
+      '朔州': 'Shuozhou', '晋中': 'Jinzhong', '运城': 'Yuncheng', '忻州': 'Xinzhou', '临汾': 'Linfen', '吕梁': 'Lvliang',
+      '呼和浩特': 'Hohhot', '包头': 'Baotou', '乌海': 'Wuhai', '赤峰': 'Chifeng', '通辽': 'Tongliao', 
+      '鄂尔多斯': 'Ordos', '呼伦贝尔': 'Hulunbuir', '巴彦淖尔': 'Bayannur', '乌兰察布': 'Ulanqab', '兴安盟': 'Hinggan', '锡林郭勒盟': 'Xilingol', '阿拉善盟': 'Alxa',
+      '沈阳': 'Shenyang', '大连': 'Dalian', '鞍山': 'Anshan', '抚顺': 'Fushun', '本溪': 'Benxi', '丹东': 'Dandong', 
+      '锦州': 'Jinzhou', '营口': 'Yingkou', '阜新': 'Fuxin', '辽阳': 'Liaoyang', '盘锦': 'Panjin', '铁岭': 'Tieling', '朝阳': 'Chaoyang', '葫芦岛': 'Huludao',
+      '长春': 'Changchun', '吉林': 'Jilin', '四平': 'Siping', '辽源': 'Liaoyuan', '通化': 'Tonghua', '白山': 'Baishan', '松原': 'Songyuan', '白城': 'Baicheng', '延边': 'Yanbian',
+      '哈尔滨': 'Harbin', '齐齐哈尔': 'Qiqihar', '鸡西': 'Jixi', '鹤岗': 'Hegang', '双鸭山': 'Shuangyashan', '大庆': 'Daqing', 
+      '伊春': 'Yichun', '佳木斯': 'Jiamusi', '七台河': 'Qitaihe', '牡丹江': 'Mudanjiang', '黑河': 'Heihe', '绥化': 'Suihua', '大兴安岭': 'Daxinganling',
+      '南京': 'Nanjing', '无锡': 'Wuxi', '徐州': 'Xuzhou', '常州': 'Changzhou', '苏州': 'Suzhou', '南通': 'Nantong', 
+      '连云港': 'Lianyungang', '淮安': 'Huaian', '盐城': 'Yancheng', '扬州': 'Yangzhou', '镇江': 'Zhenjiang', '泰州': 'Taizhou', '宿迁': 'Suqian',
+      '杭州': 'Hangzhou', '宁波': 'Ningbo', '温州': 'Wenzhou', '嘉兴': 'Jiaxing', '湖州': 'Huzhou', '绍兴': 'Shaoxing', 
+      '金华': 'Jinhua', '衢州': 'Quzhou', '舟山': 'Zhoushan', '台州': 'Taizhou', '丽水': 'Lishui',
+      '合肥': 'Hefei', '芜湖': 'Wuhu', '蚌埠': 'Bengbu', '淮南': 'Huainan', '马鞍山': 'Maanshan', '淮北': 'Huaibei', 
+      '铜陵': 'Tongling', '安庆': 'Anqing', '黄山': 'Huangshan', '滁州': 'Chuzhou', '阜阳': 'Fuyang', '宿州': 'Suzhou', '六安': 'Luan', '亳州': 'Bozhou', '池州': 'Chizhou', '宣城': 'Xuancheng',
+      '福州': 'Fuzhou', '厦门': 'Xiamen', '莆田': 'Putian', '三明': 'Sanming', '泉州': 'Quanzhou', '漳州': 'Zhangzhou', '南平': 'Nanping', '龙岩': 'Longyan', '宁德': 'Ningde',
+      '南昌': 'Nanchang', '景德镇': 'Jingdezhen', '萍乡': 'Pingxiang', '九江': 'Jiujiang', '新余': 'Xinyu', 
+      '鹰潭': 'Yingtan', '赣州': 'Ganzhou', '吉安': 'Jian', '宜春': 'Yichun', '抚州': 'Fuzhou', '上饶': 'Shangrao',
+      '济南': 'Jinan', '青岛': 'Qingdao', '淄博': 'Zibo', '枣庄': 'Zaozhuang', '东营': 'Dongying', '烟台': 'Yantai', 
+      '潍坊': 'Weifang', '济宁': 'Jining', '泰安': 'Taian', '威海': 'Weihai', '日照': 'Rizhao', '临沂': 'Linyi', '德州': 'Dezhou', '聊城': 'Liaocheng', '滨州': 'Binzhou', '菏泽': 'Heze',
+      '郑州': 'Zhengzhou', '开封': 'Kaifeng', '洛阳': 'Luoyang', '平顶山': 'Pingdingshan', '安阳': 'Anyang', '鹤壁': 'Hebi', 
+      '新乡': 'Xinxiang', '焦作': 'Jiaozuo', '濮阳': 'Puyang', '许昌': 'Xuchang', '漯河': 'Luohe', '三门峡': 'Sanmenxia', '南阳': 'Nanyang', '商丘': 'Shangqiu', '信阳': 'Xinyang', '周口': 'Zhoukou', '驻马店': 'Zhumadian', '济源': 'Jiyuan',
+      '武汉': 'Wuhan', '黄石': 'Huangshi', '十堰': 'Shiyan', '宜昌': 'Yichang', '襄阳': 'Xiangyang', '鄂州': 'Ezhou', '荆门': 'Jingmen', '孝感': 'Xiaogan', '荆州': 'Jingzhou', '黄冈': 'Huanggang', '咸宁': 'Xianning', '随州': 'Suizhou', '恩施': 'Enshi', '仙桃': 'Xiantao', '潜江': 'Qianjiang', '天门': 'Tianmen', '神农架': 'Shennongjia',
+      '长沙': 'Changsha', '株洲': 'Zhuzhou', '湘潭': 'Xiangtan', '衡阳': 'Hengyang', '邵阳': 'Shaoyang', '岳阳': 'Yueyang', '常德': 'Changde', '张家界': 'Zhangjiajie', '益阳': 'Yiyang', '郴州': 'Chenzhou', '永州': 'Yongzhou', '怀化': 'Huaihua', '娄底': 'Loudi', '湘西': 'Xiangxi',
+      '广州': 'Guangzhou', '韶关': 'Shaoguan', '深圳': 'Shenzhen', '珠海': 'Zhuhai', '汕头': 'Shantou', '佛山': 'Foshan', '江门': 'Jiangmen', '湛江': 'Zhanjiang', '茂名': 'Maoming', '肇庆': 'Zhaoqing', '惠州': 'Huizhou', '梅州': 'Meizhou', '汕尾': 'Shanwei', '河源': 'Heyuan', '阳江': 'Yangjiang', '清远': 'Qingyuan', '东莞': 'Dongguan', '中山': 'Zhongshan', '潮州': 'Chaozhou', '揭阳': 'Jieyang', '云浮': 'Yunfu',
+      '南宁': 'Nanning', '柳州': 'Liuzhou', '桂林': 'Guilin', '梧州': 'Wuzhou', '北海': 'Beihai', '防城港': 'Fangchenggang', '钦州': 'Qinzhou', '贵港': 'Guigang', '玉林': 'Yulin', '百色': 'Baise', '贺州': 'Hezhou', '河池': 'Hechi', '来宾': 'Laibin', '崇左': 'Chongzuo',
+      '海口': 'Haikou', '三亚': 'Sanya', '三沙': 'Sansha', '儋州': 'Danzhou', '五指山': 'Wuzhishan', '琼海': 'Qionghai', '文昌': 'Wenchang', '万宁': 'Wanning', '东方': 'Dongfang',
+      '成都': 'Chengdu', '自贡': 'Zigong', '攀枝花': 'Panzhihua', '泸州': 'Luzhou', '德阳': 'Deyang', '绵阳': 'Mianyang', '广元': 'Guangyuan', '遂宁': 'Suining', '内江': 'Neijiang', '乐山': 'Leshan', '南充': 'Nanchong', '眉山': 'Meishan', '宜宾': 'Yibin', '广安': 'Guangan', '达州': 'Dazhou', '雅安': 'Yaan', '巴中': 'Bazhong', '资阳': 'Ziyang', '阿坝': 'Aba', '甘孜': 'Garze', '凉山': 'Liangshan',
+      '贵阳': 'Guiyang', '六盘水': 'Liupanshui', '遵义': 'Zunyi', '安顺': 'Anshun', '毕节': 'Bijie', '铜仁': 'Tongren', '黔西南': 'Qianxinan', '黔东南': 'Qiandongnan', '黔南': 'Qiannan',
+      '昆明': 'Kunming', '曲靖': 'Qujing', '玉溪': 'Yuxi', '保山': 'Baoshan', '昭通': 'Zhaotong', '丽江': 'Lijiang', '普洱': 'Puer', '临沧': 'Lincang', '楚雄': 'Chuxiong', '红河': 'Honghe', '文山': 'Wenshan', '西双版纳': 'Xishuangbanna', '大理': 'Dali', '德宏': 'Dehong', '怒江': 'Nujiang', '迪庆': 'Diqing',
+      '拉萨': 'Lhasa', '日喀则': 'Shigatse', '昌都': 'Qamdo', '林芝': 'Nyingchi', '山南': 'Shannan', '那曲': 'Nagqu', '阿里': 'Ngari',
+      '西安': 'Xian', '铜川': 'Tongchuan', '宝鸡': 'Baoji', '咸阳': 'Xianyang', '渭南': 'Weinan', '延安': 'Yanan', '汉中': 'Hanzhong', '榆林': 'Yulin', '安康': 'Ankang', '商洛': 'Shangluo',
+      '兰州': 'Lanzhou', '嘉峪关': 'Jiayuguan', '金昌': 'Jinchang', '白银': 'Baiyin', '天水': 'Tianshui', '武威': 'Wuwei', '张掖': 'Zhangye', '平凉': 'Pingliang', '酒泉': 'Jiuquan', '庆阳': 'Qingyang', '定西': 'Dingxi', '陇南': 'Longnan', '临夏': 'Linxia', '甘南': 'Gannan',
+      '西宁': 'Xining', '海东': 'Haidong', '海北': 'Haibei', '黄南': 'Huangnan', '海南州': 'Hainan', '果洛': 'Golog', '玉树': 'Yushu', '海西': 'Haixi',
+      '银川': 'Yinchuan', '石嘴山': 'Shizuishan', '吴忠': 'Wuzhong', '固原': 'Guyuan', '中卫': 'Zhongwei',
+      '乌鲁木齐': 'Urumqi', '克拉玛依': 'Karamay', '吐鲁番': 'Turpan', '哈密': 'Hami', '昌吉': 'Changji', '博尔塔拉': 'Bortala', '巴音郭楞': 'Bayingolin', '阿克苏': 'Aksu', '克孜勒苏': 'Kizilsu', '喀什': 'Kashgar', '和田': 'Hotan', '伊犁': 'Ili', '塔城': 'Tacheng', '阿勒泰': 'Altay'
+    };
+
+    const provinceShortMap = {
+      '北京市': '北京', '天津市': '天津', '上海市': '上海', '重庆市': '重庆',
+      '河北省': '河北', '山西省': '山西', '辽宁省': '辽宁', '吉林省': '吉林', '黑龙江省': '黑龙江', 
+      '江苏省': '江苏', '浙江省': '浙江', '安徽省': '安徽', '福建省': '福建', '江西省': '江西', 
+      '山东省': '山东', '河南省': '河南', '湖北省': '湖北', '湖南省': '湖南', '广东省': '广东', 
+      '海南省': '海南', '四川省': '四川', '贵州省': '贵州', '云南省': '云南', '陕西省': '陕西',
+      '甘肃省': '甘肃', '青海省': '青海', '台湾省': '台湾', '内蒙古自治区': '内蒙古', 
+      '广西壮族自治区': '广西', '西藏自治区': '西藏', '宁夏回族自治区': '宁夏', '新疆维吾尔自治区': '新疆',
+      '香港特别行政区': '香港', '澳门特别行政区': '澳门'
+    };
+
+    const provinceCodeMap = {
+      '北京市': 110000, '天津市': 120000, '河北省': 130000, '山西省': 140000, '内蒙古自治区': 150000,
+      '辽宁省': 210000, '吉林省': 220000, '黑龙江省': 230000, '上海市': 310000, '江苏省': 320000,
+      '浙江省': 330000, '安徽省': 340000, '福建省': 350000, '江西省': 360000, '山东省': 370000,
+      '河南省': 410000, '湖北省': 420000, '湖南省': 430000, '广东省': 440000, '广西壮族自治区': 450000,
+      '海南省': 460000, '重庆市': 500000, '四川省': 510000, '贵州省': 520000, '云南省': 530000,
+      '西藏自治区': 540000, '陕西省': 610000, '甘肃省': 620000, '青海省': 630000, '宁夏回族自治区': 640000,
+      '新疆维吾尔自治区': 650000, '台湾省': 710000, '香港特别行政区': 810000, '澳门特别行政区': 820000
+    };
+
+    const superCityMap = {
+      '石家庄': '河北省', '唐山': '河北省', '秦皇岛': '河北省', '邯郸': '河北省', '邢台': '河北省', '保定': '河北省', '张家口': '河北省', '承德': '河北省', '沧州': '河北省', '廊坊': '河北省', '衡水': '河北省',
+      '太原': '山西省', '大同': '山西省', '阳泉': '山西省', '长治': '山西省', '晋城': '山西省', '朔州': '山西省', '晋中': '山西省', '运城': '山西省', '忻州': '山西省', '临汾': '山西省', '吕梁': '山西省',
+      '呼和浩特': '内蒙古自治区', '包头': '内蒙古自治区', '乌海': '内蒙古自治区', '赤峰': '内蒙古自治区', '通辽': '内蒙古自治区', '鄂尔多斯': '内蒙古自治区', '呼伦贝尔': '内蒙古自治区', '巴彦淖尔': '内蒙古自治区', '乌兰察布': '内蒙古自治区',
+      '沈阳': '辽宁省', '大连': '辽宁省', '鞍山': '辽宁省', '抚顺': '辽宁省', '本溪': '辽宁省', '丹东': '辽宁省', '锦州': '辽宁省', '营口': '辽宁省', '阜新': '辽宁省', '辽阳': '辽宁省', '盘锦': '辽宁省', '铁岭': '辽宁省', '朝阳': '辽宁省', '葫芦岛': '辽宁省',
+      '长春': '吉林省', '吉林': '吉林省', '四平': '吉林省', '辽源': '吉林省', '通化': '吉林省', '白山': '吉林省', '松原': '吉林省', '白城': '吉林省', '延边': '吉林省',
+      '哈尔滨': '黑龙江省', '齐齐哈尔': '黑龙江省', '鸡西': '黑龙江省', '鹤岗': '黑龙江省', '双鸭山': '黑龙江省', '大庆': '黑龙江省', '伊春': '黑龙江省', '佳木斯': '黑龙江省', '七台河': '黑龙江省', '牡丹江': '黑龙江省', '黑河': '黑龙江省', '绥化': '黑龙江省', '大兴安岭': '黑龙江省',
+      '南京': '江苏省', '无锡': '江苏省', '徐州': '江苏省', '常州': '江苏省', '苏州': '江苏省', '南通': '江苏省', '连云港': '江苏省', '淮安': '江苏省', '盐城': '江苏省', '扬州': '江苏省', '镇江': '江苏省', '泰州': '江苏省', '宿迁': '江苏省',
+      '杭州': '浙江省', '宁波': '浙江省', '温州': '浙江省', '嘉兴': '浙江省', '湖州': '浙江省', '绍兴': '浙江省', '金华': '浙江省', '衢州': '浙江省', '舟山': '浙江省', '台州': '浙江省', '丽水': '浙江省',
+      '合肥': '安徽省', '芜湖': '安徽省', '蚌埠': '安徽省', '淮南': '安徽省', '马鞍山': '安徽省', '淮北': '安徽省', '铜陵': '安徽省', '安庆': '安徽省', '黄山': '安徽省', '滁州': '安徽省', '阜阳': '安徽省', '宿州': '安徽省', '六安': '安徽省', '亳州': '安徽省', '池州': '安徽省', '宣城': '安徽省',
+      '福州': '福建省', '厦门': '福建省', '莆田': '福建省', '三明': '福建省', '泉州': '福建省', '漳州': '福建省', '南平': '福建省', '龙岩': '福建省', '宁德': '福建省',
+      '南昌': '江西省', '景德镇': '江西省', '萍乡': '江西省', '九江': '江西省', '新余': '江西省', '鹰潭': '江西省', '赣州': '江西省', '吉安': '江西省', '宜春': '江西省', '抚州': '江西省', '上饶': '江西省',
+      '济南': '山东省', '青岛': '山东省', '淄博': '山东省', '枣庄': '山东省', '东营': '山东省', '烟台': '山东省', '潍坊': '山东省', '济宁': '山东省', '泰安': '山东省', '威海': '山东省', '日照': '山东省', '临沂': '山东省', '德州': '山东省', '聊城': '山东省', '滨州': '山东省', '菏泽': '山东省',
+      '郑州': '河南省', '开封': '河南省', '洛阳': '河南省', '平顶山': '河南省', '安阳': '河南省', '鹤壁': '河南省', '新乡': '河南省', '焦作': '河南省', '濮阳': '河南省', '许昌': '河南省', '漯河': '河南省', '三门峡': '河南省', '南阳': '河南省', '商丘': '河南省', '信阳': '河南省', '周口': '河南省', '驻马店': '河南省', '济源': '河南省',
+      '武汉': '湖北省', '黄石': '湖北省', '十堰': '湖北省', '宜昌': '湖北省', '襄阳': '湖北省', '鄂州': '湖北省', '荆门': '湖北省', '孝感': '湖北省', '荆州': '湖北省', '黄冈': '湖北省', '咸宁': '湖北省', '随州': '湖北省', '恩施': '湖北省', '仙桃': '湖北省', '潜江': '湖北省', '天门': '湖北省', '神农架': '湖北省',
+      '长沙': '湖南省', '株洲': '湖南省', '湘潭': '湖南省', '衡阳': '湖南省', '邵阳': '湖南省', '岳阳': '湖南省', '常德': '湖南省', '张家界': '湖南省', '益阳': '湖南省', '郴州': '湖南省', '永州': '湖南省', '怀化': '湖南省', '娄底': '湖南省', '湘西': '湖南省',
+      '广州': '广东省', '韶关': '广东省', '深圳': '广东省', '珠海': '广东省', '汕头': '广东省', '佛山': '广东省', '江门': '广东省', '湛江': '广东省', '茂名': '广东省', '肇庆': '广东省', '惠州': '广东省', '梅州': '广东省', '汕尾': '广东省', '河源': '广东省', '阳江': '广东省', '清远': '广东省', '东莞': '广东省', '中山': '广东省', '潮州': '广东省', '揭阳': '广东省', '云浮': '广东省',
+      '南宁': '广西壮族自治区', '柳州': '广西壮族自治区', '桂林': '广西壮族自治区', '梧州': '广西壮族自治区', '北海': '广西壮族自治区', '防城港': '广西壮族自治区', '钦州': '广西壮族自治区', '贵港': '广西壮族自治区', '玉林': '广西壮族自治区', '百色': '广西壮族自治区', '贺州': '广西壮族自治区', '河池': '广西壮族自治区', '来宾': '广西壮族自治区', '崇左': '广西壮族自治区',
+      '海口': '海南省', '三亚': '海南省', '三沙': '海南省', '儋州': '海南省', '五指山': '海南省', '琼海': '海南省', '文昌': '海南省', '万宁': '海南省', '东方': '海南省',
+      '成都': '四川省', '自贡': '四川省', '攀枝花': '四川省', '泸州': '四川省', '德阳': '四川省', '绵阳': '四川省', '广元': '四川省', '遂宁': '四川省', '内江': '四川省', '乐山': '四川省', '南充': '四川省', '眉山': '四川省', '宜宾': '四川省', '广安': '四川省', '达州': '四川省', '雅安': '四川省', '巴中': '四川省', '资阳': '四川省', '阿坝': '四川省', '甘孜': '四川省', '凉山': '四川省',
+      '贵阳': '贵州省', '六盘水': '贵州省', '遵义': '贵州省', '安顺': '贵州省', '毕节': '贵州省', '铜仁': '贵州省', '黔西南': '贵州省', '黔东南': '贵州省', '黔南': '贵州省',
+      '昆明': '云南省', '曲靖': '云南省', '玉溪': '云南省', '保山': '云南省', '昭通': '云南省', '丽江': '云南省', '普洱': '云南省', '临沧': '云南省', '楚雄': '云南省', '红河': '云南省', '文山': '云南省', '西双版纳': '云南省', '大理': '云南省', '德宏': '云南省', '怒江': '云南省', '迪庆': '云南省',
+      '拉萨': '西藏自治区', '日喀则': '西藏自治区', '昌都': '西藏自治区', '林芝': '西藏自治区', '山南': '西藏自治区', '那曲': '西藏自治区', '阿里': '西藏自治区',
+      '西安': '陕西省', '铜川': '陕西省', '宝鸡': '陕西省', '咸阳': '陕西省', '渭南': '陕西省', '延安': '陕西省', '汉中': '陕西省', '榆林': '陕西省', '安康': '陕西省', '商洛': '陕西省',
+      '兰州': '甘肃省', '嘉峪关': '甘肃省', '金昌': '甘肃省', '白银': '甘肃省', '天水': '甘肃省', '武威': '甘肃省', '张掖': '甘肃省', '平凉': '甘肃省', '酒泉': '甘肃省', '庆阳': '甘肃省', '定西': '甘肃省', '陇南': '甘肃省', '临夏': '甘肃省', '甘南': '甘肃省',
+      '西宁': '青海省', '海东': '青海省', '海北': '青海省', '黄南': '青海省', '海南州': '青海省', '果洛': '青海省', '玉树': '青海省', '海西': '青海省',
+      '银川': '宁夏回族自治区', '石嘴山': '宁夏回族自治区', '吴忠': '宁夏回族自治区', '固原': '宁夏回族自治区', '中卫': '宁夏回族自治区',
+      '乌鲁木齐': '新疆维吾尔自治区', '克拉玛依': '新疆维吾尔自治区', '吐鲁番': '新疆维吾尔自治区', '哈密': '新疆维吾尔自治区', '昌吉': '新疆维吾尔自治区', '博尔塔拉': '新疆维吾尔自治区', '巴音郭楞': '新疆维吾尔自治区', '阿克苏': '新疆维吾尔自治区', '克孜勒苏': '新疆维吾尔自治区', '喀什': '新疆维吾尔自治区', '和田': '新疆维吾尔自治区', '伊犁': '新疆维吾尔自治区', '塔城': '新疆维吾尔自治区', '阿勒泰': '新疆维吾尔自治区'
+    };
+
+    let allParsedData = []; 
+    let allowedDrillProvinces = new Set(); 
+    const provinceDataMap = {};
+    let currentMapId = null;
+    // ★ 点击进入的省份地图，要跳过「点击→下钻」这一步，否则在省内点任何一个市都会再去找 mapId，
+    //   找不到就什么都不发生（表现为「市点不动、也看不到详细信息」）。
+    let inProvinceView = false;
+    let renderSeq = 0;
+
+    function getTranslatedName(rawName) {
+      if (currentLang === 'zh') return rawName;
+
+      let clean = rawName
+        .replace(/(省|市|自治区|特别行政区|自治州|地区|盟|县|区|土家族|苗族|藏族|羌族|彝族|傣族|白族|哈尼族|壮族|回族|蒙古族|朝鲜族|哈萨克|柯尔克孜|自治|族)/g, '')
+        .trim();
+
+      if (nameTranslation[clean]) return nameTranslation[clean];
+      if (nameTranslation[rawName]) return nameTranslation[rawName];
+      
+      for (let key in nameTranslation) {
+        if (clean.includes(key) || key.includes(clean)) {
+          return nameTranslation[key];
+        }
+      }
+      
+      return clean;
+    }
+
+    function parseBilingual(text) {
+      if (!text) return '';
+      const parts = text.split('|');
+      if (currentLang === 'zh') return parts[0].trim();
+      return (parts[1] || parts[0]).trim();
+    }
+
+    // ==================== 卡片渲染 ====================
+    // ★ 一个地点可能有多个作者做的插件。buildHtml 负责「单条」卡片，
+    //   renderNodeHtml 负责「把同一地点的所有条目拼起来」——不再只显示第一条。
+    function formatCardLink(link, t) {
+      if (!link || link === '无' || link === 'None' || link === 'null') return t.noLink;
+      const lower = String(link).toLowerCase();
+      if (lower.startsWith('http://') || lower.startsWith('https://')) {
+        return '<a class="my-link" href="' + link + '" target="_blank" rel="noopener">' + t.clickDownload + '</a>';
+      }
+      return '<span class="tip-plain">' + link + '</span>';
+    }
+
+    function buildHtml(rawProvince, author, freeLink, freeLevel, paidLink, paidLevel, remark) {
+      const t = i18n[currentLang];
+      const displayAuthor = parseBilingual(author);
+      const displayFreeLevel = parseBilingual(freeLevel);
+      const displayPaidLevel = parseBilingual(paidLevel);
+      const displayRemark = parseBilingual(remark);
+      const parsedFreeLink = parseBilingual(freeLink);
+      const parsedPaidLink = parseBilingual(paidLink);
+
+      const titleName = getTranslatedName(rawProvince) || rawProvince;
+      const subtitleRaw = titleName !== rawProvince ? rawProvince : '';
+      let html = '<div class="tip-title">' + titleName + '</div>';
+      if (subtitleRaw) html += '<div class="tip-sub">' + parseBilingual(subtitleRaw) + '</div>';
+
+      html += '<div class="tip-row">' + t.author + '<b>' + (displayAuthor || t.unknown) + '</b></div>';
+      html += '<div class="tip-row">' + t.download + '</div>';
+
+      if (parsedFreeLink || displayFreeLevel) {
+        html += '<div class="tip-row tip-row--indent"><span class="lv">' + t.free + (displayFreeLevel ? ' (' + displayFreeLevel + ')' : '') + '</span>' + formatCardLink(parsedFreeLink, t) + '</div>';
+      }
+      if (parsedPaidLink || displayPaidLevel) {
+        html += '<div class="tip-row tip-row--indent"><span class="lv">' + t.paid + (displayPaidLevel ? ' (' + displayPaidLevel + ')' : '') + '</span>' + formatCardLink(parsedPaidLink, t) + '</div>';
+      }
+      if (displayRemark) html += '<div class="tip-remark">' + t.remark + displayRemark + '</div>';
+
+      return html;
+    }
+
+    // ★ 同一地点的多个插件全部显示：多于一条时加「第几条 / 共几条」和分隔线
+    function renderNodeHtml(items) {
+      if (!items || !items.length) return '';
+      if (items.length === 1) {
+        const it = items[0];
+        return buildHtml(it.rawProvince, it.author, it.freeLink, it.freeLevel, it.paidLink, it.paidLevel, it.remark);
+      }
+      const total = items.length;
+      let out = '';
+      items.forEach(function (it, idx) {
+        const card = buildHtml(it.rawProvince, it.author, it.freeLink, it.freeLevel, it.paidLink, it.paidLevel, it.remark);
+        const cls = idx === 0 ? 'tip-item' : 'tip-item tip-item--sep';
+        out += '<div class="' + cls + '"><span class="tip-index">' + (idx + 1) + '/' + total + '</span>' + card + '</div>';
+      });
+      return out;
+    }
+
+
+    // ==================== 地景数据：Cloudflare D1 接口 ====================
+    // 数据源：D1（Cloudflare Worker + D1 scenery 表），静态文件已全部迁走。
+    // 接口返回 { ok: true, count, data: [{ rawProvince, author, freeLink, freeLevel, paidLink, paidLevel, remark }] }
+    // 这里只有接口一个数据源，所有历史数据都已经在 D1 里。
+    const LANDSCAPES_API = 'https://scenery.horizonsimlabs.dpdns.org/api/landscapes';
+
+
+    async function fetchLandscapes() {
+      const res = await fetch(LANDSCAPES_API + (LANDSCAPES_API.indexOf('?') < 0 ? '?t=' : '&t=') + Date.now());
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      if (!data || data.ok === false || !Array.isArray(data.data)) throw new Error('接口返回格式不正确');
+      console.info('[地景数据] 来自 D1 接口：' + data.data.length + ' 条');
+      return data;
+    }
+
+    // ==================== 地景数据解析 ====================
+    // ★ 必须按「行」解析。
+    //   地景条目里很多备注带英文逗号，例如
+    //     "...;属华东插件，AF4/AFG|Belongs to the East China plugin,both for AF4 and AFG"
+    //   如果用 split(',') 切，这一条会被切成两段，正则再去掉引号和换行后，
+    //   相邻两行就会粘在一起，产生不存在的"城市"、并截断备注。
+    //   现在数据虽已迁进 D1，按行解析这条规则仍然保留，兼容两种输入形态。
+    function parseDoneJson(rawText) {
+      const result = [];
+      if (!rawText) return result;
+
+      // ★ D1 接口返回的是 { ok, count, data: [...] } 这样的对象，直接把每条记录映射成同样结构
+      if (typeof rawText === 'object') {
+        const list = Array.isArray(rawText) ? rawText : (Array.isArray(rawText.data) ? rawText.data : []);
+        list.forEach(item => {
+          const rawProvince = String(item.rawProvince || '').trim();
+          if (!rawProvince) return;
+          result.push({
+            rawProvince: rawProvince,
+            author: item.author || i18n[currentLang].unknown,
+            freeLink: item.freeLink || '', freeLevel: item.freeLevel || '',
+            paidLink: item.paidLink || '', paidLevel: item.paidLevel || '',
+            remark: item.remark || ''
+          });
+        });
+        return result;
+      }
+
+      const body = rawText.replace(/^\s*\[/, '').replace(/\]\s*$/, '');
+
+      body.split(/\r?\n/).forEach(line => {
+        let l = line.trim();
+        if (!l) return;
+
+        // 逐行剥掉 JSON 数组的行尾逗号与首尾引号（不会被正文里的逗号影响）
+        l = l.replace(/,\s*$/, '').trim();
+        l = l.replace(/^"/, '').replace(/"$/, '').trim();
+        if (!l) return;
+
+        l = l.replace(/；/g, ';');   // 兼容中文分号
+
+        const parts = l.split(';');
+        const rawProvince = (parts[0] || '').trim();
+        if (!rawProvince) return;
+
+        // 备注里可能还有分号，全部并入备注
+        const remark = parts.length > 6 ? parts.slice(6).join(';') : (parts[6] || '');
+
+        result.push({
+          rawProvince: rawProvince,
+          author: parts[1] || i18n[currentLang].unknown,
+          freeLink: parts[2] || '', freeLevel: parts[3] || '',
+          paidLink: parts[4] || '', paidLevel: parts[5] || '',
+          remark: remark
+        });
+      });
+
+      return result;
+    }
+
+    async function fetchData() {
+      allParsedData = [];
+      allowedDrillProvinces.clear();
+      const t = i18n[currentLang];
+
+      try {
+        // ★ 数据源：D1 接口（原 done.json 已迁走）
+        const doneRes = await fetchLandscapes();
+        
+        if (doneRes.ok) {
+          // ★ 按行解析，避免备注里的英文逗号把条目切断
+          const entries = parseDoneJson(doneRes);
+
+          entries.forEach(itemData => {
+            const rawProvince = itemData.rawProvince;
+
+            const cleanName = rawProvince.replace(/(市|自治州|地区|盟|县|区)$/, '');
+            
+            if (superCityMap[cleanName]) {
+              itemData.provinceName = superCityMap[cleanName];
+              allowedDrillProvinces.add(itemData.provinceName);
+            } else {
+              itemData.provinceName = rawProvince;
+            }
+            allParsedData.push(itemData);
+          });
+        }
+      } catch (e) { console.error("读取数据失败", e); }
+    }
+
+
+    // ==================== 地图 ====================
+    // ★ 全国视图只用「省级行政区」边界（assets/china-provinces.json，从阿里云 100000_full.json
+    //   剪出来的 34 个省级要素）。以前是把 GeoJSON/China.json 里 477 个市/区面拼成省，
+    //   拼出来的省界是碎块、还会出现「省内分裂」，所以改成这份规整的省级边界。
+    //   省视图（下钻）仍走阿里云的 `${adcode}_full.json`（那里只有该省的下级行政区，
+    //   不含南海诸岛那块插画）。
+    const CHINA_PROVINCES_URL = '../assets/china-provinces.json';
+    let chinaProvincesGeo = null;
+
+    async function loadProvinceGeo() {
+      if (chinaProvincesGeo) return chinaProvincesGeo;
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 15000);
+      try {
+        const r = await fetch(CHINA_PROVINCES_URL, ctrl ? { signal: ctrl.signal } : undefined);
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        chinaProvincesGeo = await r.json();
+        return chinaProvincesGeo;
+      } finally { clearTimeout(timer); }
+    }
+
+    // 省视图数据：阿里云 ${adcode}_full.json（15 秒超时）
+    async function loadSubProvinceGeo(mapId) {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 15000);
+      try {
+        const r = await fetch('https://geo.datav.aliyun.com/areas_v3/bound/' + mapId + '_full.json', ctrl ? { signal: ctrl.signal } : undefined);
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return await r.json();
+      } finally { clearTimeout(timer); }
+    }
+
+    async function renderMap(mapId = null, isProvince = false) {
+      const t = i18n[currentLang];
+      currentMapId = mapId;
+      inProvinceView = !!isProvince;
+      const mySeq = ++renderSeq;
+      myChart.showLoading();
+
+      try {
+        const geoJson = isProvince && mapId ? await loadSubProvinceGeo(mapId) : await loadProvinceGeo();
+        if (mySeq !== renderSeq) return;
+
+        // 地图注册名固定 'china'：换名会让 ECharts 把它当成「换地图」，hover/click 一起失效
+        const currentMapName = 'china';
+        echarts.registerMap(currentMapName, geoJson);
+
+        const features = (geoJson.features || []).map(f => (f.properties || {}).name).filter(n => n != null);
+        const mapData = [];
+
+        for (let key in provinceDataMap) { delete provinceDataMap[key]; }
+
+        const completedProvincesShort = allParsedData
+          .map(item => provinceShortMap[item.rawProvince] || item.rawProvince)
+          .filter(shortName => shortName !== undefined);
+
+        // ---------- 省视图：点哪个市出哪个市的卡片 ----------
+        if (isProvince) {
+          const provShortFilter = (name) => (provinceShortMap[name] || String(name).replace(/(省|市|自治区|特别行政区)/g, '')).trim();
+          const provinceFullName = (function () {
+            for (let key in provinceCodeMap) { if (String(provinceCodeMap[key]) === String(mapId)) return key; }
+            return '';
+          })();
+
+          features.forEach(featureName => {
+            const cityItems = allParsedData.filter(item => {
+              const itemRaw = String(item.rawProvince || '');
+              if (!itemRaw) return false;
+              const provOfItem = superCityMap[itemRaw.replace(/(市|自治州|地区|盟|县|区)$/, '')];
+              if (provOfItem && provinceFullName && provOfItem !== provinceFullName) return false;
+              if (itemRaw === featureName) return true;
+              const itemClean = itemRaw.replace(/(市|自治州|地区|盟|县|区)$/, '');
+              const fClean = String(featureName).replace(/(市|自治州|地区|盟|县|区)$/, '');
+              if (itemClean === fClean) return true;
+              return itemClean.length >= 2 && fClean.length >= 2 && (itemClean.includes(fClean) || fClean.includes(itemClean));
+            });
+            const isMunicipality = provShortFilter(featureName) === provShortFilter(provinceFullName);
+            if (cityItems.length || (isMunicipality && completedProvincesShort.includes(provShortFilter(featureName)))) {
+              mapData.push({ name: featureName, itemStyle: { areaColor: 'rgba(0, 180, 100, 0.6)' } });
+              if (cityItems.length) provinceDataMap[featureName] = renderNodeHtml(cityItems);
+            }
+          });
+
+          myChart.hideLoading();
+          myChart.__hoverIndex = buildHoverIndex();
+          myChart.setOption({
+            tooltip: { show: false },
+            series: [{
+              type: 'map',
+              map: currentMapName,
+              roam: true,
+              layoutCenter: ['50%', '50%'],
+              layoutSize: '96%',
+              aspectScale: 0.9,
+              zoom: isMobile ? 1 : 1.1,
+              label: { show: true, fontSize: isMobile ? 7 : 10, color: '#333', formatter: function (params) { return getTranslatedName(params.name); } },
+              itemStyle: { areaColor: '#e8ecf1', borderColor: '#ffffff', borderWidth: 1 },
+              selectedMode: false,
+              emphasis: { itemStyle: { areaColor: 'inherit' } },
+              data: mapData
+            }]
+          }, true);
+
+          const okTipS = document.getElementById('loading-tip');
+          if (okTipS) okTipS.style.display = 'none';
+          backBtn.style.display = 'block';
+          backBtn.innerText = t.back;
+          backBtn.onclick = () => renderMap(null, false);
+          return;
+        }
+
+        // ---------- 全国视图：整省点亮 / 有下级城市则标黄 ----------
+        features.forEach(featureName => {
+          const featureShort = provinceShortMap[featureName] || featureName.replace(/(省|市|自治区|特别行政区)/g, '');
+
+          if (completedProvincesShort.includes(featureShort) || completedProvincesShort.includes(featureName)) {
+            mapData.push({ name: featureName, itemStyle: { areaColor: 'rgba(0, 180, 100, 0.6)' } });
+            const provinceItems = allParsedData.filter(item => item.rawProvince === featureShort || item.rawProvince === featureName);
+            if (provinceItems.length) provinceDataMap[featureName] = renderNodeHtml(provinceItems);
+            return;
+          }
+
+          const hasCityCompleted = allParsedData.some(item => {
+            if (provinceShortMap[item.rawProvince] || provinceCodeMap[item.rawProvince]) return false;
+            const cleanName = item.rawProvince.replace(/(市|自治州|地区|盟|县|区)$/, '');
+            const prov = superCityMap[cleanName];
+            if (!prov) return false;
+            const provShort = provinceShortMap[prov] || prov.replace(/(省|市|自治区)/g, '');
+            return provShort === featureShort;
+          });
+
+          if (hasCityCompleted) {
+            mapData.push({ name: featureName, itemStyle: { areaColor: 'rgba(255, 190, 0, 0.6)' } });
+            const provinceItems = allParsedData.filter(item => item.rawProvince === featureShort || item.rawProvince === featureName);
+            if (provinceItems.length) provinceDataMap[featureName] = renderNodeHtml(provinceItems);
+          }
+        });
+
+        myChart.hideLoading();
+        myChart.__hoverIndex = buildHoverIndex();
+        const okTip = document.getElementById('loading-tip');
+        if (okTip) okTip.style.display = 'none';
+        myChart.setOption({
+          tooltip: { show: false },
+          series: [{
+            type: 'map',
+            map: currentMapName,
+            roam: true,
+            layoutCenter: ['50%', '50%'],
+            layoutSize: '96%',
+            aspectScale: 0.9,
+            zoom: isMobile ? 1 : 1.2,
+            center: [104, 36],
+            label: {
+              show: true,
+              fontSize: isMobile ? 7 : 10,
+              color: '#333',
+              formatter: function (params) { return getTranslatedName(params.name); }
+            },
+            itemStyle: { areaColor: '#e8ecf1', borderColor: '#ffffff', borderWidth: 1 },
+            selectedMode: false,
+            emphasis: { itemStyle: { areaColor: 'inherit' } },
+            data: mapData
+          }]
+        }, true);
+
+        backBtn.style.display = 'none';
+        backBtn.innerText = t.backList;
+        backBtn.onclick = () => window.location.href = '../scenery.html';
+
+      } catch (e) {
+        console.error('地图加载失败', e);
+        myChart.hideLoading();
+        if (mySeq === renderSeq) {
+          const tipEl = document.getElementById('loading-tip');
+          if (tipEl) {
+            tipEl.innerHTML = currentLang === 'zh' ? ('地图数据加载失败：' + (e && e.message ? e.message : e)) : ('Failed to load map data: ' + (e && e.message ? e.message : e));
+            tipEl.style.display = 'block';
+          }
+        }
+      }
+    }
+
+    function updateUI() {
+      document.getElementById('lang-btn').innerText = i18n[currentLang].langBtn;
+      backBtn.innerText = i18n[currentLang].backList;
+    }
+
+    // ==================== 地图容器 ====================
+    // ★ 与 scenery.html 保持完全一致的写法：不传显式尺寸、不手动 resize 编排，
+    //   交给 ECharts 自己量容器。scenery.html 在手机上一直正常，说明这套最稳。
+    //   （之前改成显式 width/height + ResizeObserver + 多次 fitMap，反而在手机上
+    //     一直卡在「正在加载」，已回退。）
+    const mapHolder = document.getElementById('map');
+    const myChart = echarts.init(mapHolder);
+    window.addEventListener('resize', function () { myChart.resize(); });
+
+
+    async function initApp() {
+      updateUI();
+      try {
+        await fetchData();
+      } catch (e) {
+        // 数据（D1 接口）挂了也不能让地图一起消失
+        console.error('数据加载失败', e);
+      }
+      try {
+        await renderMap(null, false);
+      } catch (e) {
+        console.error('地图渲染失败', e);
+        const tipEl = document.getElementById('loading-tip');
+        if (tipEl) {
+          tipEl.innerHTML = '地图渲染失败：' + (e && e.message ? e.message : e);
+          tipEl.style.display = 'block';
+        }
+      }
+    }
+
+    initApp();
+
+    document.getElementById('lang-btn').addEventListener('click', async () => {
+      currentLang = currentLang === 'zh' ? 'en' : 'zh';
+      updateUI();
+      try { await fetchData(); } catch (e) { console.error(e); }
+      await renderMap(currentMapId, currentMapId !== null);
+    });
+
+    let lastClickTime = 0;
+    let lastClickName = '';
+
+    // ★ 把「出卡片」统一成一个函数：手机端固定贴在底部居中，电脑端跟在区块旁边
+    function showCardFor(name) {
+      if (!name) return false;
+      const html = (myChart.__hoverIndex || {})[normAreaName(name)] || provinceDataMap[name];
+      if (!html) return false;
+      currentHoverName = name;
+      tooltipEl.innerHTML = html;
+      tooltipEl.style.display = 'block';
+      if (isMobile) {
+        tooltipEl.style.transform = 'translateX(-50%)';
+        tooltipEl.style.left = '50%';
+        tooltipEl.style.top = 'auto';
+        tooltipEl.style.bottom = '50px';
+      } else {
+        placeTooltipAt();
+      }
+      return true;
+    }
+
+
+    // 找出某个省对应的阿里云 adcode（省级），找不到返回 null
+    function mapIdOfProvince(provinceName) {
+      const cleanProvName = (provinceShortMap[provinceName] || String(provinceName).replace(/(省|市|自治区|特别行政区)/g, '')).trim();
+      for (let key in provinceCodeMap) {
+        const shortKey = (provinceShortMap[key] || key.replace(/(省|市|自治区)/g, '')).trim();
+        if (shortKey === cleanProvName) return provinceCodeMap[key];
+      }
+      return null;
+    }
+    function canDrillProvince(provinceName) {
+      const cleanProvName = (provinceShortMap[provinceName] || String(provinceName).replace(/(省|市|自治区|特别行政区)/g, '')).trim();
+      for (let prov of allowedDrillProvinces) {
+        const pShort = (provinceShortMap[prov] || prov.replace(/(省|市|自治区)/g, '')).trim();
+        if (pShort === cleanProvName) return true;
+      }
+      return false;
+    }
+
+
+    // ==================== 点击 ====================
+    myChart.on('click', function (params) {
+      const now = new Date().getTime();
+      const provinceName = params && (params.name || (params.data && params.data.name));
+      if (!provinceName) return;
+
+      if (inProvinceView) {
+        if (!showCardFor(provinceName) && isMobile) hideTooltipNow();
+        lastClickTime = now;
+        lastClickName = provinceName;
+        return;
+      }
+
+      if (touchOnly) {
+        handleAreaTap(provinceName);
+        return;
+      }
+      if (canDrillProvince(provinceName)) {
+        lastDrillTime = new Date().getTime();
+        const mapId = mapIdOfProvince(provinceName);
+        if (mapId) {
+          tooltipEl.style.display = 'none';
+          currentHoverName = null;
+          setTimeout(function () { renderMap(mapId, true); }, 260);
+          return;
+        }
+      }
+      showCardFor(provinceName);
+      lastClickTime = now;
+      lastClickName = provinceName;
+    });
+
+    let lastDrillTime = 0;
+    // ★ 手机端：没有 hover。第一次点出卡片；再点同一个省（4 秒内）才下钻
+    let flightName = '';
+    let lastTapAt = 0;
+    function handleAreaTap(name) {
+      if (!name) return;
+      const now = Date.now();
+      if (inProvinceView) { showCardFor(name); return; }
+      if (flightName === name && now - lastTapAt < 4000 && canDrillProvince(name)) {
+        const mapId = mapIdOfProvince(name);
+        if (mapId) { flightName = ''; hideTooltipNow(); setTimeout(function () { renderMap(mapId, true); }, 60); return; }
+      }
+      flightName = name;
+      lastTapAt = now;
+      showCardFor(name);
+    }
+
+    // ==================== 命中兜底（ECharts 没派发事件时按坐标找区块）====================
+    let touchOnly = false;
+    try { touchOnly = window.matchMedia('(hover: none) and (pointer: coarse)').matches && !window.matchMedia('(any-pointer: fine)').matches; } catch (e) { touchOnly = false; }
+    if (!touchOnly && isMobile) touchOnly = true;
+    document.documentElement.classList.add('is-touch');
+
+    // ★ 坐标 → 区域名：直接问 ECharts 当前激活的地图，不再自己维护一份解码缓存
+    function pickByPoint(px, py) {
+      try {
+        const pt = myChart.convertFromPixel({ seriesIndex: 0 }, [px, py]);
+        if (!pt || !isFinite(pt[0]) || !isFinite(pt[1])) return null;
+        const mapObj = echarts.getMap ? echarts.getMap('china') : null;
+        const raw = mapObj && (mapObj.geoJSON || mapObj.geoJson);
+        if (!raw || !raw.features) return null;
+        const lng = pt[0], lat = pt[1];
+        let bestName = null, bestArea = Infinity;
+        raw.features.forEach(function (f2) {
+          const nm2 = f2.properties && f2.properties.name;
+          if (!nm2) return;
+          const hit = pointInFeature(lng, lat, f2.geometry);
+          if (!hit) return;
+          if (hit < bestArea) { bestArea = hit; bestName = nm2; }
+        });
+        return bestName;
+      } catch (e) { return null; }
+    }
+    function pointInRingXY(lng, lat, ring) {
+      let inside2 = false;
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const xi = ring[i][0], yi = ring[i][1], xj = ring[j][0], yj = ring[j][1];
+        if (((yi > lat) !== (yj > lat)) && (lng < (xj - xi) * (lat - yi) / (yj - yi) + xi)) inside2 = !inside2;
+      }
+      return inside2;
+    }
+    function pointInFeature(lng, lat, g) {
+      if (!g || !g.coordinates) return 0;
+      if (typeof g.coordinates[0] === 'string') return 0;   // 压缩格式兜底由 ECharts 负责
+      const polys = g.type === 'Polygon' ? [g.coordinates] : g.coordinates;
+      let x0 = Infinity, y0 = Infinity, size = 0;
+      for (let pi = 0; pi < polys.length; pi++) {
+        const rings = polys[pi];
+        if (!rings || !rings.length) continue;
+        if (!pointInRingXY(lng, lat, rings[0])) continue;
+        let inHole = false;
+        for (let ri = 1; ri < rings.length; ri++) {
+          if (pointInRingXY(lng, lat, rings[ri])) { inHole = true; break; }
+        }
+        if (inHole) continue;
+        for (let ri = 0; ri < rings[0].length; ri++) {
+          const p = rings[0][ri];
+          if (p[0] < x0) x0 = p[0];
+          if (p[1] < y0) y0 = p[1];
+          size += 1;
+        }
+      }
+      return size ? (size + Math.abs(x0)) : 0;
+    }
+
+    (function () {
+      const holder = document.getElementById('map');
+      if (!holder) return;
+      let raf = 0;
+      holder.addEventListener('mousemove', function (e) {
+        lastPointer && Object.assign(lastPointer, { clientX: e.clientX, clientY: e.clientY, x: e.clientX, y: e.clientY });
+        if (!currentHoverName) rememberMouse(e.clientX, e.clientY);
+        if (raf) return;
+        raf = setTimeout(function () {
+          raf = 0;
+          if (isOverBox) return;
+          const rect = holder.getBoundingClientRect();
+          const name = pickByPoint(e.clientX - rect.left, e.clientY - rect.top);
+          const html = (myChart.__hoverIndex || {})[normAreaName(name)] || provinceDataMap[name];
+          if (name && html) {
+            keepTooltip();
+            if (currentHoverName !== name || tooltipEl.style.display !== 'block') {
+              currentHoverName = name;
+              tooltipEl.__areaName = name;
+              tooltipEl.innerHTML = html;
+              rememberMouse(e.clientX, e.clientY);
+              placeTooltipAt();
+            }
+            return;
+          }
+          if (currentHoverName && !hideTimer) scheduleHide();
+        });
+      }, { passive: true });
+      holder.addEventListener('mouseleave', function () {
+        if (!isOverBox) scheduleHide();
+      });
+
+      // 手机端：手指点（几乎没移动）→ 当作点了一下
+      let touchStartX = 0, touchStartY = 0, touchStartAt = 0;
+      holder.addEventListener('touchstart', function (e) {
+        const t0 = e.touches && e.touches[0];
+        if (!t0) return;
+        touchStartX = t0.clientX; touchStartY = t0.clientY; touchStartAt = Date.now();
+      }, { passive: true });
+      holder.addEventListener('touchend', function (e) {
+        if (!touchOnly) return;
+        const t1 = (e.changedTouches && e.changedTouches[0]) || null;
+        if (!t1) return;
+        if (Math.abs(t1.clientX - touchStartX) > 12 || Math.abs(t1.clientY - touchStartY) > 12) return;
+        if (Date.now() - touchStartAt > 800) return;
+        const rect = holder.getBoundingClientRect();
+        const name = pickByPoint(t1.clientX - rect.left, t1.clientY - rect.top);
+        if (!name) { hideTooltipNow(); return; }
+        handleAreaTap(name);
+      }, { passive: true });
+    })();
+
+    {
+
+      myChart.on('mouseover', function (params) {
+        const hoverName = params && (params.name || (params.data && params.data.name));
+        const hoverHtml = hoverName ? ((myChart.__hoverIndex || {})[normAreaName(hoverName)] || provinceDataMap[hoverName]) : '';
+        if (!hoverHtml) return;
+        if (isOverBox || currentHoverName === hoverName) return;
+        
+        clearTimeout(hideTimer);
+        currentHoverName = hoverName;
+        tooltipEl.innerHTML = hoverHtml;
+        tooltipEl.style.transform = 'none';
+        tooltipEl.style.bottom = 'auto';
+        tooltipEl.style.display = 'block';
+
+        // ★ 定位兜底：有时拿不到 ECharts 事件坐标（鼠标从地图外移入、触屏板的鼠标等），
+        //   旧逻辑会跳过定位，卡片停在左上角并被顶部按钮盖住，看起来就是「不显示」。
+        const e = (params.event && params.event.event) || lastPointer || { x: 200, y: 200 };
+        const evx = Number(e.clientX), evy = Number(e.clientY);
+        rememberMouse(isFinite(evx) ? evx : window.innerWidth / 2, isFinite(evy) ? evy : window.innerHeight / 2);
+        placeTooltipAt();
+      });
+
+      myChart.on('mouseout', function () {
+        // 离开区块不立刻关，留给用户把鼠标挪到卡片上的时间
+        if (currentHoverName && !hideTimer) scheduleHide();
+      });
+
+      tooltipEl.addEventListener('mouseenter', function () { isOverBox = true; keepTooltip(); });
+
+      tooltipEl.addEventListener('mouseleave', function () { isOverBox = false; hideTooltipNow(); });
+    }
+
+    // ★ 手机端：手指点在卡片上不算「点到空白地图」，只在点卡片外面时才收起
+    document.addEventListener('touchstart', function (e) {
+      if (!touchOnly) return;
+      const t0 = e.target;
+      if (t0 && tooltipEl && (t0 === tooltipEl || tooltipEl.contains(t0))) return;
+      if (currentHoverName) hideTooltipNow();
+    }, { passive: true });
+
+
+    window.addEventListener('resize', () => myChart.resize());
+  </script>
+  <script src="../assets/hsl-account.js"></script>
+  <script>HSLAccount.init({ apiBase: window.HSL_API_BASE || 'https://scenery.horizonsimlabs.dpdns.org', accountUrl: '../account.html' });</script>
+</body>
+</html>
