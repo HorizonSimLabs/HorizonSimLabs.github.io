@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HorizonSimLabs - 创作者</title>
+  <link rel="icon" href="./HorizonSimLabs.png" type="image/png">
+  <link rel="stylesheet" href="./assets/hsl-account.css">
+  <link rel="stylesheet" href="./assets/hsl-community.css">
+</head>
+<body class="c-body">
+  <div class="hsl-account-slot" id="hsl-account-slot"></div>
+
+  <div class="c-wrap">
+    <div class="c-head">
+      <div>
+        <h1>创作者</h1>
+        <div class="c-sub">所有在站内投过稿的人。点进去能看简介、关注他、浏览他的作品。</div>
+      </div>
+      <div class="c-head-actions">
+        <a class="c-btn" href="./forum.html">💬 论坛</a>
+        <a class="c-btn" href="./index.html">← 返回主页</a>
+      </div>
+    </div>
+
+    <div class="c-search">
+      <input id="q" type="search" placeholder="搜索创作者的名字或简介…" autocomplete="off">
+      <button class="c-btn" id="searchBtn">搜索</button>
+    </div>
+
+    <div id="list"></div>
+  </div>
+
+  <script src="./assets/hsl-account.js"></script>
+  <script src="./assets/hsl-community.js"></script>
+  <script>
+  (function () {
+    var API = window.HSL_API_BASE || 'https://scenery.horizonsimlabs.dpdns.org';
+    var $ = function (id) { return document.getElementById(id); };
+    var all = [];
+    var timer = null;
+
+    function render(list) {
+      var box = $('list');
+      if (!list.length) {
+        box.innerHTML = '<div class="c-empty">' +
+          ($('q').value.trim() ? '没有找到匹配的创作者' : '还没有人投过稿。') +
+          '</div>';
+        return;
+      }
+      box.innerHTML = '<div class="c-creator-grid">' + list.map(function (u) {
+        return '<a class="c-creator" href="./user.html?id=' + encodeURIComponent(u.id) + '">' +
+          HSLCommunity.avatar(u) +
+          '<div class="c-creator-body">' +
+            '<div class="c-creator-name">' + HSLCommunity.esc(u.authorName || u.displayName) + '</div>' +
+            '<div class="c-creator-bio">' + (u.bio ? HSLCommunity.esc(u.bio) : '<span style="color:#475569">这个人很懒，还没写简介</span>') + '</div>' +
+            '<div class="c-creator-stats">' +
+              '<span>作品 <b>' + u.works + '</b></span>' +
+              '<span>粉丝 <b>' + (u.followers || 0) + '</b></span>' +
+            '</div>' +
+          '</div>' +
+        '</a>';
+      }).join('') + '</div>';
+    }
+
+    function load() {
+      $('list').innerHTML = '<div class="c-empty">正在加载…</div>';
+      fetch(API + '/api/users', { cache: 'no-store' })
+        .then(function (r) { return r.json(); })
+        .then(function (b) {
+          if (!b || !b.ok) throw new Error((b && b.error) || '加载失败');
+          all = b.data || [];
+          filter();
+        })
+        .catch(function (e) {
+          $('list').innerHTML = '<div class="c-empty" style="color:#f87171">加载失败：' +
+            HSLCommunity.esc(e.message || e) + '</div>';
+        });
+    }
+
+    function filter() {
+      var q = $('q').value.trim().toLowerCase();
+      if (!q) { render(all); return; }
+      render(all.filter(function (u) {
+        return String(u.authorName || '').toLowerCase().includes(q) ||
+               String(u.displayName || '').toLowerCase().includes(q) ||
+               String(u.bio || '').toLowerCase().includes(q);
+      }));
+    }
+
+    $('searchBtn').addEventListener('click', filter);
+    $('q').addEventListener('input', function () {
+      clearTimeout(timer);
+      timer = setTimeout(filter, 200);
+    });
+    $('q').addEventListener('keydown', function (e) { if (e.key === 'Enter') filter(); });
+
+    HSLAccount.init({ apiBase: API, accountUrl: './account.html' });
+    HSLCommunity.init({ apiBase: API });
+    load();
+  })();
+  </script>
+</body>
+</html>

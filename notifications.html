@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HorizonSimLabs - 消息</title>
+  <link rel="icon" href="./HorizonSimLabs.png" type="image/png">
+  <link rel="stylesheet" href="./assets/hsl-account.css">
+  <link rel="stylesheet" href="./assets/hsl-community.css">
+</head>
+<body class="c-body">
+  <div class="hsl-account-slot" id="hsl-account-slot"></div>
+
+  <div class="c-wrap">
+    <div class="c-head">
+      <div>
+        <h1>消息</h1>
+        <div class="c-sub">关注你的人、回复你的帖子、你关注的帖子的新动态都会在这里。</div>
+      </div>
+      <div class="c-head-actions">
+        <button class="c-btn" id="readAll">全部标为已读</button>
+        <a class="c-btn" href="./forum.html">论坛</a>
+        <a class="c-btn" href="./index.html">← 返回主页</a>
+      </div>
+    </div>
+
+    <div id="guest" class="c-card" style="display:none;text-align:center;padding:40px 24px">
+      <div style="color:#94a3b8;margin-bottom:16px">登录之后才能看消息。</div>
+      <button class="c-btn primary" id="loginBtn">登录</button>
+    </div>
+
+    <div id="list"></div>
+  </div>
+
+  <script src="./assets/hsl-account.js"></script>
+  <script src="./assets/hsl-community.js"></script>
+  <script>
+  (function () {
+    var API = window.HSL_API_BASE || 'https://scenery.horizonsimlabs.dpdns.org';
+    var $ = function (id) { return document.getElementById(id); };
+    var E = HSLCommunity.esc;
+
+    var TYPE_ICON = { follow: '👤', reply: '💬', thread_reply: '🔔' };
+
+    function itemHtml(n) {
+      var a = n.actor || {};
+      var unread = !n.read;
+      return '<a class="c-thread" href="' + E(n.link || '#') + '" style="' +
+          (unread ? 'border-color:rgba(59,130,246,.55);background:#182742' : '') + '">' +
+        (a.id ? HSLCommunity.avatar(a) : '<div class="c-avatar">' + (TYPE_ICON[n.type] || '🔔') + '</div>') +
+        '<div class="c-thread-main">' +
+          '<div class="c-thread-title">' +
+            (unread ? '<span class="c-badge" style="background:#3b82f6">新</span>' : '') +
+            '<span>' + E(n.title || '') + '</span>' +
+          '</div>' +
+          (n.body ? '<div class="c-thread-excerpt">' + E(n.body) + '</div>' : '') +
+          '<div class="c-thread-foot">' +
+            '<span>' + E(HSLCommunity.timeAgo(n.createdAt)) + '</span>' +
+          '</div>' +
+        '</div>' +
+      '</a>';
+    }
+
+    function load() {
+      if (!HSLAccount.current()) {
+        $('guest').style.display = '';
+        $('list').innerHTML = '';
+        return;
+      }
+      $('guest').style.display = 'none';
+      $('list').innerHTML = '<div class="c-empty">正在加载…</div>';
+
+      HSLAccount.request('/api/notifications?limit=50').then(function (r) {
+        if (HSLAccount.handleAuthError(r)) return;
+        var b = r.body || {};
+        if (!b.ok) {
+          $('list').innerHTML = '<div class="c-empty" style="color:#f87171">' + E(b.error || '加载失败') + '</div>';
+          return;
+        }
+        var data = b.data || [];
+        if (!data.length) {
+          $('list').innerHTML = '<div class="c-empty">还没有消息。去论坛逛逛，或者关注几个创作者吧。</div>';
+          return;
+        }
+        $('list').innerHTML = data.map(itemHtml).join('');
+      }).catch(function (e) {
+        $('list').innerHTML = '<div class="c-empty" style="color:#f87171">网络错误：' + E(e.message || e) + '</div>';
+      });
+    }
+
+    // 点开某条消息时，标记那条已读
+    $('list').addEventListener('click', function (e) {
+      var a = e.target.closest('a.c-thread');
+      if (!a) return;
+      HSLAccount.request('/api/notifications/read', { method: 'POST', body: {} })
+        .then(function () { HSLCommunity.refreshNotify(); })
+        .catch(function () {});
+      // 不阻止跳转
+    });
+
+    $('readAll').addEventListener('click', function () {
+      var btn = this;
+      btn.disabled = true;
+      HSLAccount.request('/api/notifications/read', { method: 'POST', body: {} }).then(function (r) {
+        btn.disabled = false;
+        if (HSLAccount.handleAuthError(r)) return;
+        HSLCommunity.toast('已全部标为已读');
+        HSLCommunity.refreshNotify();
+        load();
+      }).catch(function () { btn.disabled = false; });
+    });
+
+    $('loginBtn').addEventListener('click', function () { HSLAccount.open('signin'); });
+
+    HSLAccount.init({ apiBase: API, accountUrl: './account.html' });
+    HSLCommunity.init({ apiBase: API });
+    HSLAccount.onChange(load);
+    load();
+  })();
+  </script>
+</body>
+</html>

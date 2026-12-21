@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HorizonSimLabs - 帖子</title>
+  <link rel="icon" href="./HorizonSimLabs.png" type="image/png">
+  <link rel="stylesheet" href="./assets/hsl-account.css">
+  <link rel="stylesheet" href="./assets/hsl-community.css">
+</head>
+<body class="c-body">
+  <div class="hsl-account-slot" id="hsl-account-slot"></div>
+
+  <div class="c-wrap">
+    <div class="c-head">
+      <div>
+        <h1 id="pageTitle">帖子</h1>
+      </div>
+      <div class="c-head-actions" id="c-notify-host">
+        <a class="c-btn" href="./forum.html">← 返回论坛</a>
+      </div>
+    </div>
+
+    <div id="status" class="c-empty">正在加载…</div>
+
+    <div id="main" style="display:none">
+      <!-- 主帖 -->
+      <div class="c-post" id="thread"></div>
+
+      <!-- 关注按钮 -->
+      <div style="display:flex;gap:10px;align-items:center;margin-bottom:16px;flex-wrap:wrap">
+        <button class="c-btn" id="watchBtn" style="display:none">🔔 关注这个帖子</button>
+        <span style="font-size:12px;color:#64748b" id="watchHint"></span>
+      </div>
+
+      <!-- 回复列表 -->
+      <div id="replies"></div>
+
+      <!-- 回复框 -->
+      <div class="c-card" id="replyBox" style="display:none">
+        <h2>回复</h2>
+        <textarea class="c-textarea" id="r-body" maxlength="5000" placeholder="说点什么…"></textarea>
+        <input type="file" id="r-file" accept="image/jpeg,image/png,image/webp" multiple hidden>
+        <div style="margin-top:10px">
+          <button type="button" class="c-btn small" id="r-addimg">＋ 添加图片</button>
+        </div>
+        <div class="c-post-imgs" id="r-imgs"></div>
+        <div class="c-msg" id="r-msg"></div>
+        <div style="margin-top:14px">
+          <button class="c-btn primary" id="r-submit">发表回复</button>
+        </div>
+      </div>
+
+      <div class="c-card" id="loginHint" style="display:none;text-align:center">
+        <div style="color:#94a3b8;margin-bottom:14px">登录之后就能回复和关注这个帖子。</div>
+        <button class="c-btn primary" id="loginBtn">登录</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./assets/hsl-upload.js"></script>
+  <script src="./assets/hsl-account.js"></script>
+  <script src="./assets/hsl-community.js"></script>
+  <script>
+  (function () {
+    var API = window.HSL_API_BASE || 'https://scenery.horizonsimlabs.dpdns.org';
+    var $ = function (id) { return document.getElementById(id); };
+    var E = HSLCommunity.esc;
+    var threadId = Number(new URLSearchParams(location.search).get('id')) || 0;
+
+    var data = null;
+    var replyImages = [];
+
+    function msg(el, text, ok) {
+      if (!text) { el.className = 'c-msg'; el.textContent = ''; return; }
+      el.className = 'c-msg ' + (ok ? 'is-ok' : 'is-err');
+      el.textContent = text;
+    }
+
+    function imgsHtml(list) {
+      if (!list || !list.length) return '';
+      return '<div class="c-post-imgs">' + list.map(function (u) {
+        return '<img src="' + E(HSLCommunity.imgUrl(u)) + '" alt="" loading="lazy">';
+      }).join('') + '</div>';
+    }
+
+    function renderThread(t) {
+      var a = t.author || {};
+      $('thread').innerHTML =
+        '<div class="c-post-head">' +
+          HSLCommunity.avatar(a) +
+          '<div>' +
+            '<div class="c-post-author"><a href="./user.html?id=' + encodeURIComponent(a.id) + '">' +
+              E(a.authorName || a.displayName || '匿名') + '</a></div>' +
+            '<div class="c-post-time">' + E(HSLCommunity.fullTime(t.createdAt)) +
+              ' · 👁 ' + (t.views || 0) + '</div>' +
+          '</div>' +
+          '<div style="margin-left:auto;display:flex;gap:8px;align-items:center">' +
+            (t.category && t.category !== 'general'
+              ? '<span class="c-tag ' + E(t.category) + '">' + E(t.categoryLabel) + '</span>' : '') +
+            (t.isOwner ? '<button class="c-btn small danger" id="delThread">删除</button>' : '') +
+          '</div>' +
+        '</div>' +
+        '<div class="c-post-body">' + E(t.body || '') + '</div>' +
+        imgsHtml(t.images);
+
+      var del = $('delThread');
+      if (del) {
+        del.addEventListener('click', function () {
+          if (!confirm('确定删除这个帖子？')) return;
+          HSLAccount.request('/api/forum/threads/' + threadId, { method: 'DELETE' }).then(function (r) {
+            if (HSLAccount.handleAuthError(r)) return;
+            if (r.body && r.body.ok) {
+              HSLCommunity.toast('已删除');
+              setTimeout(function () { location.href = './forum.html'; }, 700);
+            } else {
+              HSLCommunity.toast((r.body && r.body.error) || '删除失败', false);
+            }
+          });
+        });
+      }
+    }
+
+    function renderReplies(list) {
+      if (!list.length) {
+        $('replies').innerHTML = '<div class="c-empty">还没有人回复</div>';
+        return;
+      }
+      $('replies').innerHTML = list.map(function (p) {
+        var a = p.author || {};
+        return '<div class="c-post" id="p' + p.id + '">' +
+          '<div class="c-post-head">' +
+            HSLCommunity.avatar(a, 'sm') +
+            '<div>' +
+              '<div class="c-post-author"><a href="./user.html?id=' + encodeURIComponent(a.id) + '">' +
+                E(a.authorName || a.displayName || '匿名') + '</a></div>' +
+              '<div class="c-post-time">' + E(HSLCommunity.timeAgo(p.createdAt)) + '</div>' +
+            '</div>' +
+            (p.isOwner ? '<button class="c-btn small danger" style="margin-left:auto" data-del="' + p.id + '">删除</button>' : '') +
+          '</div>' +
+          '<div class="c-post-body">' + E(p.body || '') + '</div>' +
+          imgsHtml(p.images) +
+        '</div>';
+      }).join('');
+    }
+
+    function renderWatch(watching) {
+      var btn = $('watchBtn');
+      btn.style.display = '';
+      btn.className = 'c-btn ' + (watching ? 'on' : '');
+      btn.textContent = watching ? '✓ 已关注这个帖子' : '🔔 关注这个帖子';
+      btn.onclick = function () {
+        var next = !watching;
+        btn.disabled = true;
+        HSLAccount.request('/api/forum/threads/' + threadId + (next ? '/watch' : '/unwatch'), { method: 'POST', body: {} })
+          .then(function (r) {
+            btn.disabled = false;
+            if (HSLAccount.handleAuthError(r)) return;
+            if (r.body && r.body.ok) {
+              watching = r.body.watching;
+              renderWatch(watching);
+              $('watchHint').textContent = watching
+                ? '有人回复时会给你发消息通知'
+                : '关注后，这个帖子有新回复会在「消息」里提醒你';
+            }
+          }).catch(function () { btn.disabled = false; });
+      };
+      $('watchHint').textContent = watching
+        ? '有人回复时会给你发消息通知'
+        : '关注后，这个帖子有新回复会在「消息」里提醒你';
+    }
+
+    function load() {
+      if (!threadId) {
+        $('status').innerHTML = '<div style="color:#f87171">缺少帖子 ID</div>';
+        return;
+      }
+      HSLAccount.request('/api/forum/threads/' + threadId).then(function (r) {
+        var b = r.body || {};
+        if (!b.ok || !b.thread) {
+          $('status').innerHTML = '<div style="color:#f87171">' + E(b.error || '加载失败') + '</div>';
+          return;
+        }
+        data = b;
+        document.title = 'HorizonSimLabs - ' + b.thread.title;
+        $('pageTitle').textContent = b.thread.title;
+        renderThread(b.thread);
+        renderReplies(b.replies || []);
+
+        if (b.signedIn) {
+          renderWatch(!!b.watching);
+          $('replyBox').style.display = '';
+          $('loginHint').style.display = 'none';
+        } else {
+          $('watchBtn').style.display = 'none';
+          $('replyBox').style.display = 'none';
+          $('loginHint').style.display = '';
+        }
+
+        $('status').style.display = 'none';
+        $('main').style.display = '';
+
+        // 如果 URL 带 #p123，滚到那条回复
+        var hash = location.hash || '';
+        if (/^#p\d+$/.test(hash)) {
+          var el = document.querySelector(hash);
+          if (el) { el.scrollIntoView({ block: 'center' }); el.style.outline = '2px solid #3b82f6'; }
+        }
+      }).catch(function (e) {
+        $('status').innerHTML = '<div style="color:#f87171">网络错误：' + E(e.message || e) + '</div>';
+      });
+    }
+
+    /* ---------------- 回复 ---------------- */
+
+    function renderReplyImgs() {
+      $('r-imgs').innerHTML = replyImages.map(function (u, i) {
+        return '<img src="' + E(HSLCommunity.imgUrl(u)) + '" data-i="' + i + '" title="点击移除" alt="">';
+      }).join('');
+    }
+
+    $('r-imgs').addEventListener('click', function (e) {
+      var img = e.target.closest('img');
+      if (!img) return;
+      replyImages.splice(Number(img.getAttribute('data-i')), 1);
+      renderReplyImgs();
+    });
+
+    $('r-addimg').addEventListener('click', function () { $('r-file').click(); });
+
+    $('r-file').addEventListener('change', function () {
+      var files = Array.prototype.slice.call(this.files || []);
+      try { this.value = ''; } catch (e) {}
+      if (!files.length) return;
+      if (!window.HSLUpload) { msg($('r-msg'), '上传模块没加载，请刷新', false); return; }
+      var room = 6 - replyImages.length;
+      if (room <= 0) { msg($('r-msg'), '最多 6 张图', false); return; }
+      files = files.slice(0, room);
+      msg($('r-msg'), '正在上传…', true);
+      (async function () {
+        for (var i = 0; i < files.length; i++) {
+          try {
+            var r = await HSLUpload.upload(files[i], {});
+            replyImages.push(r.url);
+            renderReplyImgs();
+            msg($('r-msg'), '已上传 ' + replyImages.length + ' 张', true);
+          } catch (err) {
+            msg($('r-msg'), '第 ' + (i + 1) + ' 张失败：' + (err.message || err), false);
+          }
+        }
+      })();
+    });
+
+    $('r-submit').addEventListener('click', function () {
+      var btn = this;
+      var body = $('r-body').value.trim();
+      if (!body && !replyImages.length) { msg($('r-msg'), '回复不能为空', false); return; }
+
+      btn.disabled = true;
+      btn.textContent = '发送中…';
+      HSLAccount.request('/api/forum/threads/' + threadId + '/replies', {
+        method: 'POST',
+        body: { body: body, images: replyImages },
+      }).then(function (r) {
+        btn.disabled = false;
+        btn.textContent = '发表回复';
+        if (HSLAccount.handleAuthError(r)) return;
+        var b = r.body || {};
+        if (!b.ok) { msg($('r-msg'), b.error || '发送失败', false); return; }
+        $('r-body').value = '';
+        replyImages = [];
+        renderReplyImgs();
+        msg($('r-msg'), '');
+        HSLCommunity.toast('回复成功');
+        load();
+      }).catch(function (e) {
+        btn.disabled = false;
+        btn.textContent = '发表回复';
+        msg($('r-msg'), '网络错误：' + (e.message || e), false);
+      });
+    });
+
+    /* ---------------- 删除回复 ---------------- */
+
+    $('replies').addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-del]');
+      if (!b) return;
+      if (!confirm('确定删除这条回复？')) return;
+      HSLAccount.request('/api/forum/posts/' + b.getAttribute('data-del'), { method: 'DELETE' }).then(function (r) {
+        if (HSLAccount.handleAuthError(r)) return;
+        if (r.body && r.body.ok) { HSLCommunity.toast('已删除'); load(); }
+        else HSLCommunity.toast((r.body && r.body.error) || '删除失败', false);
+      });
+    });
+
+    $('loginBtn').addEventListener('click', function () { HSLAccount.open('signin'); });
+
+    /* ---------------- 启动 ---------------- */
+
+    HSLAccount.init({ apiBase: API, accountUrl: './account.html' });
+    HSLCommunity.init({ apiBase: API });
+    HSLAccount.onChange(function (u) { if (u) load(); });
+    load();
+  })();
+  </script>
+</body>
+</html>

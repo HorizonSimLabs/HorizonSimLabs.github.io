@@ -34,6 +34,7 @@ import {
 // 400/401 会被统一吞成 500。
 import { HttpError } from './lib/http.js';
 import { T } from './lib/db.js';
+import { isSocialPath, handleSocialRoutes } from './social.js';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -1702,6 +1703,11 @@ export default {
       // 账号系统：注册 / 登录 / 邮箱验证 / 找回密码 / 个人资料（自带 D1 检查，放在最前面）
       if (isAuthPath(path)) {
         return await handleAuthRoutes(request, env, url, path, method);
+      }
+
+      // 社区：创作者 / 个人主页 / 关注 / 论坛 / 通知
+      if (isSocialPath(path)) {
+        return await handleSocialRoutes(request, env, url, path, method);
       }
 
       if (!env || !env.DB) {

@@ -47,6 +47,16 @@
     {
       key: 'building', label: '建筑', cls: 'building', api: '/api/items?kind=building',
       listPage: './building/index.html'
+    },
+    {
+      // 社区：创作者（有投稿的人）
+      key: 'creator', label: '创作者', cls: 'creator', api: '/api/users',
+      listPage: './creator.html', custom: 'creator'
+    },
+    {
+      // 社区：论坛帖子
+      key: 'thread', label: '帖子', cls: 'thread', api: '/api/forum/threads?size=100',
+      listPage: './forum.html', custom: 'thread'
     }
   ];
 
@@ -337,6 +347,52 @@
     return out;
   }
 
+  /* 社区：创作者 */
+  function buildCreatorRecords(list) {
+    var out = [];
+    (list || []).forEach(function (u) {
+      if (!u) return;
+      var name = u.authorName || u.displayName || '';
+      if (!name) return;
+      var bits = [];
+      if (u.works) bits.push(u.works + ' 个作品');
+      if (u.followers) bits.push(u.followers + ' 粉丝');
+      out.push({
+        kind: 'creator',
+        kindLabel: '创作者',
+        title: name,
+        sub: bits.join(' · '),
+        url: './user.html?id=' + encodeURIComponent(u.id),
+        extra: '',
+        hs: buildHaystack([name, u.displayName, u.bio]),
+      });
+    });
+    return out;
+  }
+
+  /* 社区：论坛帖子 */
+  function buildThreadRecords(list) {
+    var out = [];
+    (list || []).forEach(function (t) {
+      if (!t) return;
+      var title = t.title || '';
+      if (!title) return;
+      var bits = [];
+      if (t.replyCount) bits.push(t.replyCount + ' 条回复');
+      if (t.author) bits.push('作者：' + (t.author.authorName || t.author.displayName || ''));
+      out.push({
+        kind: 'thread',
+        kindLabel: '帖子',
+        title: title,
+        sub: bits.join(' · '),
+        url: './post.html?id=' + encodeURIComponent(t.id),
+        extra: '',
+        hs: buildHaystack([title, t.body, t.author && t.author.authorName, t.author && t.author.displayName]),
+      });
+    });
+    return out;
+  }
+
   async function loadAll(force) {
     if (!force && cache && (Date.now() - cache.loadedAt) < CACHE_MS) return cache;
     if (!force && loadingPromise) return loadingPromise;
@@ -362,6 +418,10 @@
 
         if (src.key === 'scenery') {
           records = records.concat(buildSceneryRecords(data, countryPages));
+        } else if (src.custom === 'creator') {
+          records = records.concat(buildCreatorRecords(data));
+        } else if (src.custom === 'thread') {
+          records = records.concat(buildThreadRecords(data));
         } else {
           records = records.concat(buildItemRecords(data, src));
         }
@@ -441,6 +501,8 @@
     '.hsl-search-glabel.function i{background:#10b981}',
     '.hsl-search-glabel.sound i{background:#f59e0b}',
     '.hsl-search-glabel.building i{background:#a855f7}',
+    '.hsl-search-glabel.creator i{background:#ec4899}',
+    '.hsl-search-glabel.thread i{background:#14b8a6}',
 
     '.hsl-search-item{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:11px;cursor:pointer;text-decoration:none;color:inherit;transition:background .15s}',
     '.hsl-search-item:hover,.hsl-search-item.active{background:rgba(96,165,250,.16)}',
@@ -449,6 +511,8 @@
     '.hsl-search-badge.function{background:rgba(16,185,129,.18);color:#6ee7b7}',
     '.hsl-search-badge.sound{background:rgba(245,158,11,.18);color:#fcd34d}',
     '.hsl-search-badge.building{background:rgba(168,85,247,.18);color:#d8b4fe}',
+    '.hsl-search-badge.creator{background:rgba(236,72,153,.18);color:#f9a8d4}',
+    '.hsl-search-badge.thread{background:rgba(20,184,166,.18);color:#5eead4}',
     '.hsl-search-texts{flex:1;min-width:0}',
     '.hsl-search-title{font-size:.95rem;color:#e8eefb;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
     '.hsl-search-title em{font-style:normal;color:#93c5fd;background:rgba(96,165,250,.2);border-radius:3px;padding:0 2px}',

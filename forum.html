@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HorizonSimLabs - 论坛</title>
+  <link rel="icon" href="./HorizonSimLabs.png" type="image/png">
+  <link rel="stylesheet" href="./assets/hsl-account.css">
+  <link rel="stylesheet" href="./assets/hsl-community.css">
+</head>
+<body class="c-body">
+  <div class="hsl-account-slot" id="hsl-account-slot"></div>
+
+  <div class="c-wrap">
+    <div class="c-head">
+      <div>
+        <h1>论坛</h1>
+        <div class="c-sub">发帖交流模拟飞行的各种事。可以贴图，每篇都能回复。</div>
+      </div>
+      <div class="c-head-actions" id="c-notify-host">
+        <a class="c-btn" href="./creator.html">创作者</a>
+        <a class="c-btn primary" href="#" id="newBtn">＋ 发帖</a>
+      </div>
+    </div>
+
+    <!-- 发帖表单 -->
+    <div class="c-card" id="composer" style="display:none">
+      <h2>发个新帖子</h2>
+      <label class="c-label" for="f-title">标题</label>
+      <input class="c-input" id="f-title" maxlength="100" placeholder="一句话说清楚你想聊什么">
+
+      <label class="c-label" for="f-cat">分类</label>
+      <select class="c-select" id="f-cat">
+        <option value="general">综合</option>
+        <option value="help">求助</option>
+        <option value="show">展示</option>
+        <option value="trade">交易</option>
+        <option value="other">其它</option>
+      </select>
+
+      <label class="c-label" for="f-body">正文</label>
+      <textarea class="c-textarea" id="f-body" maxlength="5000" placeholder="正文内容，可以留空只发图"></textarea>
+
+      <label class="c-label">图片（可选，最多 6 张）</label>
+      <input type="file" id="f-file" accept="image/jpeg,image/png,image/webp" multiple hidden>
+      <button type="button" class="c-btn small" id="f-addimg">＋ 添加图片</button>
+      <div class="c-post-imgs" id="f-imgs"></div>
+      <div class="c-msg" id="f-msg"></div>
+
+      <div style="display:flex;gap:10px;margin-top:16px">
+        <button class="c-btn primary" id="f-submit">发布</button>
+        <button class="c-btn" id="f-cancel">取消</button>
+      </div>
+    </div>
+
+    <!-- 搜索 + 分类 -->
+    <div class="c-search">
+      <input id="q" type="search" placeholder="搜索帖子标题或正文…" autocomplete="off">
+      <button class="c-btn" id="searchBtn">搜索</button>
+    </div>
+
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px" id="cats">
+      <button class="c-btn small on" data-cat="">全部</button>
+      <button class="c-btn small" data-cat="general">综合</button>
+      <button class="c-btn small" data-cat="help">求助</button>
+      <button class="c-btn small" data-cat="show">展示</button>
+      <button class="c-btn small" data-cat="trade">交易</button>
+      <button class="c-btn small" data-cat="other">其它</button>
+    </div>
+
+    <div id="list"></div>
+    <div style="text-align:center;margin-top:18px">
+      <button class="c-btn" id="moreBtn" style="display:none">加载更多</button>
+    </div>
+  </div>
+
+  <script src="./assets/hsl-upload.js"></script>
+  <script src="./assets/hsl-account.js"></script>
+  <script src="./assets/hsl-community.js"></script>
+  <script>
+  (function () {
+    var API = window.HSL_API_BASE || 'https://scenery.horizonsimlabs.dpdns.org';
+    var $ = function (id) { return document.getElementById(id); };
+    var E = HSLCommunity.esc;
+
+    var state = { q: '', cat: '', page: 1, size: 20, total: 0, loaded: 0, images: [] };
+
+    function msg(el, text, ok) {
+      if (!text) { el.className = 'c-msg'; el.textContent = ''; return; }
+      el.className = 'c-msg ' + (ok ? 'is-ok' : 'is-err');
+      el.textContent = text;
+    }
+
+    function threadCard(t) {
+      var a = t.author || {};
+      return '<a class="c-thread" href="./post.html?id=' + encodeURIComponent(t.id) + '">' +
+        HSLCommunity.avatar(a) +
+        '<div class="c-thread-main">' +
+          '<div class="c-thread-title">' +
+            (t.pinned ? '<span class="c-tag pinned">置顶</span>' : '') +
+            '<span>' + E(t.title) + '</span>' +
+            (t.category && t.category !== 'general'
+              ? '<span class="c-tag ' + E(t.category) + '">' + E(t.categoryLabel || '') + '</span>' : '') +
+          '</div>' +
+          (t.body ? '<div class="c-thread-excerpt">' + E(t.body) + '</div>' : '') +
+          '<div class="c-thread-foot">' +
+            '<span>' + E(a.authorName || a.displayName || '匿名') + '</span>' +
+            '<span>💬 ' + (t.replyCount || 0) + '</span>' +
+            '<span>👁 ' + (t.views || 0) + '</span>' +
+            '<span>' + E(HSLCommunity.timeAgo(t.lastReplyAt || t.createdAt)) + '</span>' +
+          '</div>' +
+        '</div>' +
+      '</a>';
+    }
+
+    function load(reset) {
+      if (reset) { state.page = 1; state.loaded = 0; $('list').innerHTML = '<div class="c-empty">正在加载…</div>'; }
+      var qs = ['page=' + state.page, 'size=' + state.size];
+      if (state.q) qs.push('q=' + encodeURIComponent(state.q));
+      if (state.cat) qs.push('category=' + encodeURIComponent(state.cat));
+
+      fetch(API + '/api/forum/threads?' + qs.join('&'), { cache: 'no-store' })
+        .then(function (r) { return r.json(); })
+        .then(function (b) {
+          if (!b || !b.ok) throw new Error((b && b.error) || '加载失败');
+          state.total = b.total || 0;
+          var data = b.data || [];
+          state.loaded += data.length;
+          var html = data.map(threadCard).join('');
+          if (reset) {
+            $('list').innerHTML = html || '<div class="c-empty">' +
+              (state.q ? '没有找到匹配的帖子' : '论坛还很冷清，来发第一个帖子吧。') + '</div>';
+          } else {
+            $('list').insertAdjacentHTML('beforeend', html);
+          }
+          $('moreBtn').style.display = state.loaded < state.total ? '' : 'none';
+        })
+        .catch(function (e) {
+          $('list').innerHTML = '<div class="c-empty" style="color:#f87171">加载失败：' + E(e.message || e) + '</div>';
+        });
+    }
+
+    /* ---------------- 发帖 ---------------- */
+
+    function openComposer() {
+      if (!HSLAccount.current()) {
+        HSLAccount.open('signin');
+        var m = document.getElementById('signin-msg');
+        if (m) { m.className = 'hsl-acc-msg is-err'; m.textContent = '发帖前请先登录'; }
+        return;
+      }
+      $('composer').style.display = '';
+      $('newBtn').style.display = 'none';
+      $('f-title').focus();
+    }
+
+    function closeComposer() {
+      $('composer').style.display = 'none';
+      $('newBtn').style.display = '';
+      $('f-title').value = '';
+      $('f-body').value = '';
+      state.images = [];
+      renderImgs();
+      msg($('f-msg'), '');
+    }
+
+    function renderImgs() {
+      $('f-imgs').innerHTML = state.images.map(function (u, i) {
+        return '<img src="' + E(HSLCommunity.imgUrl(u)) + '" data-i="' + i + '" title="点击移除" alt="">';
+      }).join('');
+    }
+
+    $('f-imgs').addEventListener('click', function (e) {
+      var img = e.target.closest('img');
+      if (!img) return;
+      state.images.splice(Number(img.getAttribute('data-i')), 1);
+      renderImgs();
+    });
+
+    $('f-addimg').addEventListener('click', function () { $('f-file').click(); });
+
+    $('f-file').addEventListener('change', function () {
+      var files = Array.prototype.slice.call(this.files || []);
+      try { this.value = ''; } catch (e) {}
+      if (!files.length) return;
+      if (!window.HSLUpload) { msg($('f-msg'), '上传模块没加载，请刷新', false); return; }
+
+      var room = 6 - state.images.length;
+      if (room <= 0) { msg($('f-msg'), '最多 6 张图', false); return; }
+      files = files.slice(0, room);
+
+      msg($('f-msg'), '正在上传 ' + files.length + ' 张图…', true);
+      (async function () {
+        for (var i = 0; i < files.length; i++) {
+          try {
+            var r = await HSLUpload.upload(files[i], {});
+            state.images.push(r.url);
+            renderImgs();
+            msg($('f-msg'), '已上传 ' + state.images.length + ' 张', true);
+          } catch (err) {
+            msg($('f-msg'), '第 ' + (i + 1) + ' 张失败：' + (err.message || err), false);
+          }
+        }
+      })();
+    });
+
+    $('f-submit').addEventListener('click', function () {
+      var btn = this;
+      var title = $('f-title').value.trim();
+      var body = $('f-body').value.trim();
+      if (!title) { msg($('f-msg'), '标题不能为空', false); return; }
+      if (!body && !state.images.length) { msg($('f-msg'), '正文和图片至少要有一样', false); return; }
+
+      btn.disabled = true;
+      btn.textContent = '发布中…';
+      HSLAccount.request('/api/forum/threads', {
+        method: 'POST',
+        body: { title: title, body: body, category: $('f-cat').value, images: state.images },
+      }).then(function (r) {
+        btn.disabled = false;
+        btn.textContent = '发布';
+        if (HSLAccount.handleAuthError(r)) return;
+        var b = r.body || {};
+        if (!b.ok) { msg($('f-msg'), b.error || '发布失败', false); return; }
+        closeComposer();
+        HSLCommunity.toast('发布成功');
+        load(true);
+      }).catch(function (e) {
+        btn.disabled = false;
+        btn.textContent = '发布';
+        msg($('f-msg'), '网络错误：' + (e.message || e), false);
+      });
+    });
+
+    $('f-cancel').addEventListener('click', closeComposer);
+    $('newBtn').addEventListener('click', function (e) { e.preventDefault(); openComposer(); });
+
+    /* ---------------- 搜索 / 分类 ---------------- */
+
+    var timer = null;
+    $('searchBtn').addEventListener('click', function () { state.q = $('q').value.trim(); load(true); });
+    $('q').addEventListener('input', function () {
+      clearTimeout(timer);
+      timer = setTimeout(function () { state.q = $('q').value.trim(); load(true); }, 300);
+    });
+    $('q').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { state.q = $('q').value.trim(); load(true); }
+    });
+
+    $('cats').addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-cat]');
+      if (!b) return;
+      state.cat = b.getAttribute('data-cat');
+      var all = $('cats').querySelectorAll('button');
+      for (var i = 0; i < all.length; i++) all[i].classList.toggle('on', all[i] === b);
+      load(true);
+    });
+
+    $('moreBtn').addEventListener('click', function () { state.page += 1; load(false); });
+
+    /* ---------------- 启动 ---------------- */
+
+    HSLAccount.init({ apiBase: API, accountUrl: './account.html' });
+    HSLCommunity.init({ apiBase: API });
+    load(true);
+  })();
+  </script>
+</body>
+</html>

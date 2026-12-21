@@ -66,6 +66,25 @@
             z-index: 60;
         }
 
+        /* ★ 社区入口（论坛 / 创作者 / 消息） */
+        .community-links {
+            margin-top: 22px;
+            gap: 14px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+        .community-links .btn-sm {
+            padding: 10px 22px;
+            font-size: 0.92rem;
+            background: rgba(15, 23, 42, 0.7);
+            border-color: rgba(148, 163, 184, 0.28);
+        }
+        .community-links .btn-sm:hover {
+            background: #6366f1;
+            border-color: #6366f1;
+            box-shadow: 0 10px 25px rgba(99, 102, 241, 0.4);
+        }
+
         /* ★ 左上角：上传地景插件 */
         .upload-entry {
             position: fixed;
@@ -367,6 +386,11 @@
         <a href="./scenery.html" class="btn">地景</a>
         <a href="./plane.html" class="btn">飞机</a>
         <a href="./building.html" class="btn">建筑</a>
+    </div>
+    <div class="btn-group community-links">
+        <a href="./forum.html" class="btn btn-sm">💬 论坛</a>
+        <a href="./creator.html" class="btn btn-sm">👥 创作者</a>
+        <a href="./notifications.html" class="btn btn-sm">🔔 消息</a>
     </div>
 
     <script>

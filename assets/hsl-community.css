@@ -1,0 +1,229 @@
+/* ============================================================
+ * 社区页面共用样式：创作者 / 个人主页 / 论坛 / 帖子
+ * 和站点深色主题一致，配合 hsl-account.css 使用
+ * ============================================================ */
+
+:root {
+  --c-bg: #0f172a;
+  --c-panel: #16233b;
+  --c-panel-2: rgba(15, 23, 42, 0.6);
+  --c-line: rgba(255, 255, 255, 0.1);
+  --c-line-strong: rgba(255, 255, 255, 0.18);
+  --c-text: #e2e8f0;
+  --c-dim: #94a3b8;
+  --c-mute: #64748b;
+  --c-brand: #3b82f6;
+  --c-brand-2: #6366f1;
+  --c-green: #25b25f;
+  --c-red: #e5484d;
+  --c-amber: #d99b1e;
+}
+
+.c-body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--c-bg);
+  background-image: radial-gradient(900px 500px at 15% -10%, rgba(59, 130, 246, 0.12), transparent),
+                    radial-gradient(700px 400px at 90% 0%, rgba(168, 85, 247, 0.08), transparent);
+  color: var(--c-text);
+  font: 14px/1.7 -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  padding: 84px 16px 70px;
+}
+.c-wrap { max-width: 920px; margin: 0 auto; }
+.c-wrap.wide { max-width: 1100px; }
+
+/* ---------------- 页头 ---------------- */
+.c-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 16px; flex-wrap: wrap; margin-bottom: 22px;
+}
+.c-head h1 { font-size: 24px; color: #fff; margin: 0; }
+.c-head .c-sub { color: var(--c-dim); font-size: 13px; margin-top: 4px; }
+.c-head-actions { display: flex; gap: 10px; align-items: center; }
+
+/* ---------------- 按钮 ---------------- */
+.c-btn {
+  font: inherit; font-size: 13px; font-weight: 600;
+  padding: 9px 18px; border-radius: 10px; cursor: pointer;
+  border: 1px solid var(--c-line-strong); background: rgba(255, 255, 255, 0.06);
+  color: var(--c-text); text-decoration: none; display: inline-block;
+  transition: all 0.2s; white-space: nowrap;
+}
+.c-btn:hover { background: rgba(255, 255, 255, 0.12); }
+.c-btn.primary {
+  background: linear-gradient(120deg, var(--c-brand), var(--c-brand-2));
+  border-color: transparent; color: #fff;
+}
+.c-btn.primary:hover { filter: brightness(1.1); }
+.c-btn.danger { border-color: rgba(229, 72, 77, 0.5); color: #ff9a9d; }
+.c-btn.danger:hover { background: rgba(229, 72, 77, 0.15); }
+.c-btn.small { padding: 6px 12px; font-size: 12px; border-radius: 8px; }
+.c-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.c-btn.on { background: rgba(59, 130, 246, 0.22); border-color: var(--c-brand); color: #bcd4ff; }
+
+/* ---------------- 卡片 ---------------- */
+.c-card {
+  background: var(--c-panel); border: 1px solid var(--c-line);
+  border-radius: 14px; padding: 20px 22px; margin-bottom: 16px;
+}
+.c-card h2 { font-size: 16px; color: #fff; margin: 0 0 10px; }
+
+/* ---------------- 输入 ---------------- */
+.c-input, .c-textarea, .c-select {
+  width: 100%; padding: 10px 12px; font: inherit; font-size: 14px;
+  color: var(--c-text); background: rgba(15, 23, 42, 0.85);
+  border: 1px solid var(--c-line); border-radius: 10px; outline: none;
+  transition: border-color 0.2s;
+}
+.c-input:focus, .c-textarea:focus, .c-select:focus { border-color: var(--c-brand); }
+.c-textarea { min-height: 120px; resize: vertical; line-height: 1.7; }
+.c-label { display: block; font-size: 12px; color: var(--c-dim); margin: 12px 0 6px; }
+
+/* ---------------- 搜索框 ---------------- */
+.c-search {
+  display: flex; gap: 8px; align-items: center;
+  background: rgba(15, 23, 42, 0.85); border: 1px solid var(--c-line);
+  border-radius: 12px; padding: 4px 6px 4px 14px; margin-bottom: 18px;
+}
+.c-search input {
+  flex: 1; background: transparent; border: none; outline: none;
+  font: inherit; font-size: 14px; color: var(--c-text); padding: 9px 0;
+}
+.c-search input::placeholder { color: var(--c-mute); }
+.c-search .c-btn { padding: 7px 16px; }
+
+/* ---------------- 头像 ---------------- */
+.c-avatar {
+  width: 44px; height: 44px; border-radius: 50%; flex: none;
+  display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(120deg, var(--c-brand), var(--c-brand-2));
+  color: #fff; font-weight: 700; font-size: 17px;
+  overflow: hidden; border: 1px solid var(--c-line-strong);
+}
+.c-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.c-avatar.lg { width: 84px; height: 84px; font-size: 32px; }
+.c-avatar.sm { width: 30px; height: 30px; font-size: 13px; }
+
+/* ---------------- 创作者卡片 ---------------- */
+.c-creator-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px;
+}
+.c-creator {
+  background: var(--c-panel); border: 1px solid var(--c-line);
+  border-radius: 14px; padding: 16px 18px; display: flex; gap: 14px;
+  align-items: flex-start; transition: all 0.2s; text-decoration: none; color: inherit;
+}
+.c-creator:hover { border-color: var(--c-brand); transform: translateY(-2px); }
+.c-creator-body { min-width: 0; flex: 1; }
+.c-creator-name { font-size: 15px; font-weight: 700; color: #fff; margin-bottom: 2px; word-break: break-all; }
+.c-creator-bio {
+  font-size: 12.5px; color: var(--c-dim); line-height: 1.5;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  min-height: 38px;
+}
+.c-creator-stats { display: flex; gap: 14px; margin-top: 8px; font-size: 12px; color: var(--c-mute); }
+.c-creator-stats b { color: #bcd4ff; font-weight: 700; }
+
+/* ---------------- 个人主页头部 ---------------- */
+.c-profile { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
+.c-profile-main { flex: 1; min-width: 220px; }
+.c-profile-name { font-size: 22px; font-weight: 700; color: #fff; }
+.c-profile-bio { color: var(--c-dim); font-size: 13px; margin-top: 8px; line-height: 1.7; white-space: pre-wrap; }
+.c-profile-stats { display: flex; gap: 22px; margin-top: 14px; flex-wrap: wrap; }
+.c-stat { font-size: 12.5px; color: var(--c-mute); }
+.c-stat b { display: block; font-size: 18px; color: #fff; font-weight: 700; }
+
+/* ---------------- 作品列表 ---------------- */
+.c-works { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
+.c-work {
+  background: var(--c-panel-2); border: 1px solid var(--c-line);
+  border-radius: 12px; overflow: hidden; display: flex; flex-direction: column;
+}
+.c-work-img { width: 100%; height: 120px; object-fit: cover; background: #0b1220; display: block; }
+.c-work-body { padding: 12px 14px; flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.c-work-name { font-size: 14px; font-weight: 600; color: #fff; }
+.c-work-meta { font-size: 12px; color: var(--c-mute); }
+.c-work-link {
+  margin-top: 8px; font-size: 12px; color: #7ea8ff; text-decoration: none;
+}
+.c-work-link:hover { text-decoration: underline; }
+
+/* ---------------- 帖子列表 ---------------- */
+.c-thread {
+  display: flex; gap: 14px; padding: 16px 18px;
+  background: var(--c-panel); border: 1px solid var(--c-line);
+  border-radius: 14px; margin-bottom: 10px; text-decoration: none; color: inherit;
+  transition: all 0.2s;
+}
+.c-thread:hover { border-color: var(--c-brand); background: #182742; }
+.c-thread-main { flex: 1; min-width: 0; }
+.c-thread-title {
+  font-size: 15px; font-weight: 700; color: #fff; margin-bottom: 5px;
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+.c-thread-excerpt {
+  font-size: 12.5px; color: var(--c-dim); line-height: 1.6;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.c-thread-foot { display: flex; gap: 14px; margin-top: 8px; font-size: 11.5px; color: var(--c-mute); flex-wrap: wrap; }
+
+.c-tag {
+  font-size: 11px; padding: 1px 8px; border-radius: 999px;
+  border: 1px solid var(--c-line-strong); color: var(--c-dim); font-weight: 500;
+}
+.c-tag.help { color: #f0b354; border-color: rgba(217, 155, 30, 0.5); }
+.c-tag.show { color: #6ee7b7; border-color: rgba(52, 211, 153, 0.45); }
+.c-tag.trade { color: #7ea8ff; border-color: rgba(59, 130, 246, 0.5); }
+.c-tag.pinned { color: #e5484d; border-color: rgba(229, 72, 77, 0.5); }
+
+/* ---------------- 帖子详情 / 回复 ---------------- */
+.c-post {
+  background: var(--c-panel); border: 1px solid var(--c-line);
+  border-radius: 14px; padding: 18px 20px; margin-bottom: 12px;
+}
+.c-post-head { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
+.c-post-author { font-size: 13px; font-weight: 600; color: #fff; }
+.c-post-author a { color: inherit; text-decoration: none; }
+.c-post-author a:hover { color: #7ea8ff; }
+.c-post-time { font-size: 11.5px; color: var(--c-mute); }
+.c-post-body { font-size: 14px; line-height: 1.8; color: var(--c-text); white-space: pre-wrap; word-break: break-word; }
+.c-post-imgs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.c-post-imgs img {
+  width: 150px; height: 110px; object-fit: cover; border-radius: 8px;
+  border: 1px solid var(--c-line); cursor: zoom-in; display: block;
+}
+.c-post-foot { display: flex; gap: 12px; margin-top: 12px; align-items: center; }
+
+/* ---------------- 空状态 / 提示 ---------------- */
+.c-empty { text-align: center; color: var(--c-mute); padding: 40px 0; font-size: 13.5px; }
+.c-msg { display: none; margin: 12px 0; padding: 10px 14px; border-radius: 10px; font-size: 12.5px; line-height: 1.6; }
+.c-msg.is-err { display: block; background: rgba(248, 113, 113, 0.12); border: 1px solid rgba(248, 113, 113, 0.45); color: #fca5a5; }
+.c-msg.is-ok { display: block; background: rgba(52, 211, 153, 0.12); border: 1px solid rgba(52, 211, 153, 0.45); color: #6ee7b7; }
+
+/* ---------------- 图片预览遮罩 ---------------- */
+.c-lightbox {
+  position: fixed; inset: 0; z-index: 9999; display: none;
+  align-items: center; justify-content: center; padding: 30px;
+  background: rgba(2, 6, 23, 0.92); cursor: zoom-out;
+}
+.c-lightbox.is-open { display: flex; }
+.c-lightbox img { max-width: 100%; max-height: 100%; border-radius: 8px; }
+
+/* ---------------- 通知红点 ---------------- */
+.c-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 17px; height: 17px; padding: 0 5px; border-radius: 999px;
+  background: var(--c-red); color: #fff; font-size: 10.5px; font-weight: 700;
+  line-height: 1; vertical-align: middle;
+}
+
+/* ---------------- 移动端 ---------------- */
+@media (max-width: 768px) {
+  .c-body { padding: 74px 12px 60px; }
+  .c-head h1 { font-size: 20px; }
+  .c-creator-grid { grid-template-columns: 1fr; }
+  .c-works { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .c-profile { gap: 14px; }
+  .c-post-imgs img { width: 100px; height: 80px; }
+  .c-thread { padding: 14px; }
+}

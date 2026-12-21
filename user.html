@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HorizonSimLabs - 创作者主页</title>
+  <link rel="icon" href="./HorizonSimLabs.png" type="image/png">
+  <link rel="stylesheet" href="./assets/hsl-account.css">
+  <link rel="stylesheet" href="./assets/hsl-community.css">
+</head>
+<body class="c-body">
+  <div class="hsl-account-slot" id="hsl-account-slot"></div>
+
+  <div class="c-wrap">
+    <div class="c-head">
+      <div>
+        <h1 id="pageTitle">创作者主页</h1>
+      </div>
+      <div class="c-head-actions">
+        <a class="c-btn" href="./creator.html">全部创作者</a>
+        <a class="c-btn" href="./index.html">← 返回主页</a>
+      </div>
+    </div>
+
+    <div id="status" class="c-empty">正在加载…</div>
+
+    <div id="main" style="display:none">
+      <!-- 资料卡 -->
+      <div class="c-card">
+        <div class="c-profile">
+          <div id="avatarBox"></div>
+          <div class="c-profile-main">
+            <div class="c-profile-name" id="name"></div>
+            <div class="c-profile-bio" id="bio"></div>
+            <div class="c-profile-stats">
+              <div class="c-stat"><b id="nWorks">0</b>作品</div>
+              <div class="c-stat"><b id="nFollowers">0</b>粉丝</div>
+              <div class="c-stat"><b id="nFollowing">0</b>关注</div>
+            </div>
+          </div>
+          <div id="actionBox"></div>
+        </div>
+      </div>
+
+      <!-- 地景 -->
+      <div class="c-card" id="landCard" style="display:none">
+        <h2>地景投稿</h2>
+        <div class="c-works" id="landList"></div>
+      </div>
+
+      <!-- 资源 -->
+      <div class="c-card" id="itemCard" style="display:none">
+        <h2>涂装 / 功能 / 音效 / 建筑</h2>
+        <div class="c-works" id="itemList"></div>
+      </div>
+
+      <!-- 帖子 -->
+      <div class="c-card" id="threadCard" style="display:none">
+        <h2>他发的帖子</h2>
+        <div id="threadList"></div>
+      </div>
+
+      <div class="c-card" id="emptyCard" style="display:none">
+        <div class="c-empty">这个人还没有通过审核的作品。</div>
+      </div>
+    </div>
+  </div>
+
+  <script src="./assets/hsl-account.js"></script>
+  <script src="./assets/hsl-community.js"></script>
+  <script>
+  (function () {
+    var API = window.HSL_API_BASE || 'https://scenery.horizonsimlabs.dpdns.org';
+    var $ = function (id) { return document.getElementById(id); };
+    var E = HSLCommunity.esc;
+    var userId = Number(new URLSearchParams(location.search).get('id')) || 0;
+
+    var KIND_LABEL = { skin: '涂装', function: '功能', sound: '音效', building: '建筑' };
+
+    function fail(msg) {
+      $('status').innerHTML = '<div style="color:#f87171">' + E(msg) + '</div>';
+      $('status').style.display = '';
+      $('main').style.display = 'none';
+    }
+
+    function renderAction(d) {
+      var box = $('actionBox');
+      if (d.isSelf) {
+        box.innerHTML = '<a class="c-btn" href="./account.html">编辑我的资料</a>';
+        return;
+      }
+      if (!HSLAccount.current()) {
+        box.innerHTML = '<button class="c-btn primary" id="loginToFollow">登录后关注</button>';
+        $('loginToFollow').addEventListener('click', function () { HSLAccount.open('signin'); });
+        return;
+      }
+      box.innerHTML = '<button class="c-btn ' + (d.isFollowing ? 'on' : 'primary') + '" id="followBtn">' +
+        (d.isFollowing ? '✓ 已关注' : '＋ 关注') + '</button>';
+      $('followBtn').addEventListener('click', function () {
+        var btn = this;
+        btn.disabled = true;
+        var act = d.isFollowing ? 'unfollow' : 'follow';
+        HSLAccount.request('/api/users/' + userId + '/' + act, { method: 'POST', body: {} })
+          .then(function (r) {
+            btn.disabled = false;
+            if (HSLAccount.handleAuthError(r)) return;
+            var b = r.body || {};
+            if (!b.ok) { HSLCommunity.toast(b.error || '操作失败', false); return; }
+            d.isFollowing = b.isFollowing;
+            $('nFollowers').textContent = b.followers;
+            renderAction(d);
+            HSLCommunity.toast(b.isFollowing ? '已关注' : '已取消关注');
+          }).catch(function (e) {
+            btn.disabled = false;
+            HSLCommunity.toast('网络错误：' + (e.message || e), false);
+          });
+      });
+    }
+
+    function renderLandscapes(list) {
+      if (!list.length) { $('landCard').style.display = 'none'; return; }
+      $('landCard').style.display = '';
+      $('landList').innerHTML = list.map(function (w) {
+        var links = [];
+        if (w.freeLink && w.freeLink !== '无|None') links.push('免费 ' + (w.freeLevel || ''));
+        if (w.paidLink && w.paidLink !== '无|None') links.push('付费 ' + (w.paidLevel || ''));
+        return '<div class="c-work">' +
+          '<div class="c-work-body">' +
+            '<div class="c-work-name">' + E(w.name) + '</div>' +
+            '<div class="c-work-meta">' + E(links.join(' · ') || '无版本信息') + '</div>' +
+            '<div class="c-work-meta">' + E(HSLCommunity.timeAgo(w.createdAt)) + '</div>' +
+            (w.freeLink && w.freeLink !== '无|None'
+              ? '<a class="c-work-link" href="' + E(w.freeLink) + '" target="_blank" rel="noopener noreferrer">查看下载 →</a>'
+              : (w.paidLink && w.paidLink !== '无|None'
+                ? '<a class="c-work-link" href="' + E(w.paidLink) + '" target="_blank" rel="noopener noreferrer">查看下载 →</a>'
+                : '')) +
+          '</div>' +
+        '</div>';
+      }).join('');
+    }
+
+    function renderItems(list) {
+      if (!list.length) { $('itemCard').style.display = 'none'; return; }
+      $('itemCard').style.display = '';
+      $('itemList').innerHTML = list.map(function (w) {
+        var img = w.image
+          ? '<img class="c-work-img" src="' + E(HSLCommunity.imgUrl(w.image)) + '" alt="" loading="lazy">'
+          : '<div class="c-work-img"></div>';
+        return '<div class="c-work">' + img +
+          '<div class="c-work-body">' +
+            '<div class="c-work-name">' + E(w.name) + '</div>' +
+            '<div class="c-work-meta">' + E(KIND_LABEL[w.kind] || w.kind) +
+              (w.aircraft ? ' · ' + E(w.aircraft) : '') +
+              (w.airline ? ' · ' + E(w.airline) : '') + '</div>' +
+            '<div class="c-work-meta">' + E(HSLCommunity.timeAgo(w.createdAt)) + '</div>' +
+            (w.link ? '<a class="c-work-link" href="' + E(w.link) + '" target="_blank" rel="noopener noreferrer">下载 →</a>' : '') +
+          '</div>' +
+        '</div>';
+      }).join('');
+    }
+
+    function renderThreads(list) {
+      if (!list.length) { $('threadCard').style.display = 'none'; return; }
+      $('threadCard').style.display = '';
+      $('threadList').innerHTML = list.map(function (t) {
+        return '<a class="c-thread" href="./post.html?id=' + encodeURIComponent(t.id) + '">' +
+          '<div class="c-thread-main">' +
+            '<div class="c-thread-title">' + E(t.title) + '</div>' +
+            '<div class="c-thread-foot">' +
+              '<span>' + t.replyCount + ' 条回复</span>' +
+              '<span>' + E(HSLCommunity.timeAgo(t.lastReplyAt || t.createdAt)) + '</span>' +
+            '</div>' +
+          '</div>' +
+        '</a>';
+      }).join('');
+    }
+
+    function load() {
+      if (!userId) { fail('缺少用户 ID'); return; }
+      HSLAccount.request('/api/users/' + userId).then(function (r) {
+        var b = r.body || {};
+        if (!b.ok || !b.user) {
+          fail(b.error || '加载失败');
+          return;
+        }
+        var d = b;
+        document.title = 'HorizonSimLabs - ' + (d.user.authorName || d.user.displayName);
+        $('pageTitle').textContent = d.user.authorName || d.user.displayName;
+        $('avatarBox').innerHTML = HSLCommunity.avatar(d.user, 'lg');
+        $('name').textContent = d.user.authorName || d.user.displayName;
+        $('bio').textContent = d.user.bio || '这个人很懒，还没写简介。';
+        $('nWorks').textContent = (d.landscapes.length + d.items.length);
+        $('nFollowers').textContent = d.followers;
+        $('nFollowing').textContent = d.following;
+        renderAction(d);
+
+        renderLandscapes(d.landscapes || []);
+        renderItems(d.items || []);
+        renderThreads(d.threads || []);
+        if (!d.landscapes.length && !d.items.length) $('emptyCard').style.display = '';
+
+        $('status').style.display = 'none';
+        $('main').style.display = '';
+      }).catch(function (e) {
+        fail('网络错误：' + (e.message || e));
+      });
+    }
+
+    HSLAccount.init({ apiBase: API, accountUrl: './account.html' });
+    HSLCommunity.init({ apiBase: API });
+    HSLAccount.onChange(function () { load(); });
+    load();
+  })();
+  </script>
+</body>
+</html>
