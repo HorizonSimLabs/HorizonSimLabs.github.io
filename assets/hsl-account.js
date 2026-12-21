@@ -42,6 +42,18 @@
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
+  /**
+   * 头像地址在库里是相对路径（/api/image-proxy?url=...），存在 Worker 上；
+   * 但页面在 GitHub Pages（另一个域名）。直接塞进 <img src> 会去 Pages 找，结果 404。
+   * 所以渲染前要补上 Worker 的域名。
+   */
+  function absUrl(url) {
+    if (!url) return '';
+    if (/^(https?:)?\/\//i.test(url) || /^data:/i.test(url)) return url;
+    if (url.charAt(0) === '/') return S.apiBase + url;
+    return url;   // ./image/xxx.png 这种站内相对路径保持原样
+  }
+
   /* ---------------- 存储 ---------------- */
 
   function readToken() {
@@ -117,7 +129,7 @@
     var u = S.user;
     var initial = String(u.authorName || u.displayName || '?').slice(0, 1).toUpperCase();
     var avatar = u.avatarUrl
-      ? '<img class="hsl-acc-avatar" src="' + esc(u.avatarUrl) + '" alt="">'
+      ? '<img class="hsl-acc-avatar" src="' + esc(absUrl(u.avatarUrl)) + '" alt="">'
       : '<span class="hsl-acc-avatar hsl-acc-avatar-txt">' + esc(initial) + '</span>';
 
     slot.innerHTML =

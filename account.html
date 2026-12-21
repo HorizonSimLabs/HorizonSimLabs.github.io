@@ -217,6 +217,18 @@
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
+
+    /**
+     * 头像地址是相对路径（/api/image-proxy?url=...），存在 Worker 上，
+     * 但页面在 GitHub Pages —— 直接塞进 <img src> 会去 Pages 找这个路径，结果 404。
+     * 所以渲染前要补上 Worker 的域名。
+     */
+    function avatarSrc(url) {
+      if (!url) return '';
+      if (/^(https?:)?\/\//i.test(url) || /^data:/i.test(url)) return url;
+      if (url.charAt(0) === '/') return API + url;
+      return url;   // ./image/xxx.png 这种站内相对路径，保持原样
+    }
     function msg(id, text, ok) {
       var el = $(id);
       if (!text) { el.className = 'msg'; el.textContent = ''; return; }
@@ -243,7 +255,7 @@
 
       var initial = String(user.authorName || user.displayName || '?').slice(0, 1).toUpperCase();
       $('avatar').innerHTML = user.avatarUrl
-        ? '<img src="' + esc(user.avatarUrl) + '" alt="" id="avatar-img">'
+        ? '<img src="' + esc(avatarSrc(user.avatarUrl)) + '" alt="" id="avatar-img">'
         : esc(initial);
       $('avatar-clear').style.display = user.avatarUrl ? '' : 'none';
       $('avatar-upload').textContent = user.avatarUrl ? '更换头像' : '上传头像';
